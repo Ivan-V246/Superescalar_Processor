@@ -32,8 +32,6 @@ module despacho(
     input  wire [31:0] mei_instr0, mei_instr1, mei_instr2,
     input  wire [31:0] mei_ordem0, mei_ordem1, mei_ordem2,
     input  wire [9:0]  mei_pc0, mei_pc1, mei_pc2,
-    input  wire        mei_previu0, mei_previu1, mei_previu2,
-    input  wire [9:0]  mei_alvo0, mei_alvo1, mei_alvo2,
 
     output wire        mei_stop,       //Fila quase cheia
     output reg         pc_advence,     //O grupo foi aceito: a busca pode avançar
@@ -106,7 +104,11 @@ module despacho(
     output reg         path3_previu,
     output reg  [9:0]  path3_alvo,
     output reg  [4:0]  path3_sb_tail, path3_lb_tail,
-    output wire [31:0] path3_imm
+    output wire [31:0] path3_imm,
+
+    //Sinais enviados pela BTB
+    input wire previu0, previu1, previu2,
+    input wire [9:0] alvo0, alvo1, alvo2
 );
     localparam [2:0] DST_REG   = 3'b000;
     localparam [2:0] DST_LOAD  = 3'b010;
@@ -131,8 +133,25 @@ module despacho(
     reg [4:0]   head, tail;    //5 bits: o bit extra distingue fila cheia de vazia
     wire [4:0]  count = tail - head;   //posições entre head e tail (vivas ou buracos)
 
+
     assign ocupacao = count;
     assign mei_stop = (count >= 5'd14);
+
+    //------------------------------------------------------------------
+    //Dependencias
+    //------------------------------------------------------------------
+    reg [4:0] dependencias [0:31][0:1];
+    reg [1:0] dep_op [0:31];
+    reg [1:0] ok_op  [0:31];
+    reg [31:0] dep, ok_dep;
+
+    integer d;
+    always @* begin
+        for (d = 0; d < 32; d = d + 1) begin
+            dep[d]    = |dep_op[d];
+            ok_dep[d] = &(~dep_op[d] | ok_op[d]);   //sem dependência conta como ok
+        end
+    end
 
     //------------------------------------------------------------------
     //Decodificação na entrada
@@ -154,6 +173,62 @@ module despacho(
         .dst(e_dst[2]), .rs1(e_rs1[2]), .rs2(e_rs2[2]), .rd(e_rd[2]), .alu_op(), .mem_funct3(e_f3[2]), .imm());
 
     //------------------------------------------------------------------
+    //Pulos previstos pela BTB
+    //------------------------------------------------------------------
+
+    reg [2:0] ent_valid;     //instruções do grupo que realmente podem entrar
+    reg       redir;         //este grupo termina em salto previsto
+    reg [9:0] alvo_redir;    //para onde a busca deve ir
+
+    always @* begin
+        ent_valid = 3'b000; redir = 0; alvo_redir = 10'd0;
+
+        ent_valid[0] = mei_valid[0];
+        if (mei_valid[0] && e_desv[0] && previu0) begin
+            redir = 1; alvo_redir = alvo0;
+        end else begin
+            ent_valid[1] = mei_valid[1];
+            if (mei_valid[1] && e_desv[1] && previu1) begin
+                redir = 1; alvo_redir = alvo1;
+            end else begin
+                ent_valid[2] = mei_valid[2];
+                if (mei_valid[2] && e_desv[2] && previu2) begin
+                    redir = 1; alvo_redir = alvo2;
+                end
+            end
+        end
+    end
+
+    //------------------------------------------------------------------
+    //Função para verificar as dependencias
+    //------------------------------------------------------------------
+    //Retorna achou, rob_id do produtora
+    function [5:0] buscar_produtor;
+        input [4:0] registrador;
+        integer i;
+        reg [3:0] p;
+        reg       achou;
+        begin
+            buscar_produtor = 6'b000000;
+            achou = 1'b0;
+
+            if (registrador != 5'd0) begin
+
+                for (i = 0; i < 16; i = i + 1) begin
+                    p = tail[3:0] - 4'd1 - i[3:0];     
+
+                    if (!achou && i < count && vivo[p] &&buffer[p][11:7] == registrador &&     
+                        buffer[p][6:0] != 7'b0100011 && buffer[p][6:0] != 7'b1100011) begin 
+
+                        buscar_produtor = {1'b1, buffer[p][78:74]};
+                        achou = 1'b1;
+                    end
+                end
+            end
+        end
+    endfunction
+
+    //------------------------------------------------------------------
     //Entrada na fila e alocação
     //------------------------------------------------------------------
     reg [2:0] n_in;
@@ -164,16 +239,16 @@ module despacho(
     integer   j;
 
     always @* begin
-        n_in = {2'b00, mei_valid[0]} + {2'b00, mei_valid[1]} + {2'b00, mei_valid[2]};
+        n_in = {2'b00, ent_valid[0]} + {2'b00, ent_valid[1]} + {2'b00, ent_valid[2]};
         free_slots = 5'd16 - count;
 
-        ent_load  = (mei_valid[0] && e_dst[0] == DST_LOAD)  || (mei_valid[1] && e_dst[1] == DST_LOAD)  ||
-                    (mei_valid[2] && e_dst[2] == DST_LOAD);
-        ent_store = (mei_valid[0] && e_dst[0] == DST_STORE) || (mei_valid[1] && e_dst[1] == DST_STORE) ||
-                    (mei_valid[2] && e_dst[2] == DST_STORE);
+        ent_load  = (ent_valid[0] && e_dst[0] == DST_LOAD)  || (ent_valid[1] && e_dst[1] == DST_LOAD)  ||
+                    (ent_valid[2] && e_dst[2] == DST_LOAD);
+        ent_store = (ent_valid[0] && e_dst[0] == DST_STORE) || (ent_valid[1] && e_dst[1] == DST_STORE) ||
+                    (ent_valid[2] && e_dst[2] == DST_STORE);
 
-        n_desv_in = {1'b0, mei_valid[0] && e_desv[0]} + {1'b0, mei_valid[1] && e_desv[1]} +
-                    {1'b0, mei_valid[2] && e_desv[2]};
+        n_desv_in = {1'b0, ent_valid[0] && e_desv[0]} + {1'b0, ent_valid[1] && e_desv[1]} +
+                    {1'b0, ent_valid[2] && e_desv[2]};
 
         //No ciclo do descarte, o que chega da MEI é do caminho errado
         accept_in = !mei_stop && (n_in <= free_slots) && !stop && !flush_ok &&
@@ -195,7 +270,7 @@ module despacho(
         k_aloc = 2'd0;
         if (accept_in) begin
             for (j = 0; j < 3; j = j + 1) begin
-                if (mei_valid[j]) begin
+                if (ent_valid[j]) begin
                     case (k_aloc)
                         2'd0: begin
                             v[0] = 1'b1; dst1 = e_dst[j]; rd1 = e_rd[j];
@@ -221,6 +296,45 @@ module despacho(
                     endcase
                     k_aloc = k_aloc + 2'd1;
                 end
+            end
+        end
+    end
+
+    assign redir_busca = pc_advence && redir;
+    assign alvo_busca  = alvo_redir;
+
+    //------------------------------------------------------------------
+    //Calculo na chegada  
+    //------------------------------------------------------------------
+    reg [5:0] prod   [0:2][0:1];   //achou, rob_id por instrução do grupo e operando
+    reg [4:0] rid    [0:2];        //rob_id de cada instrução do grupo
+    reg [4:0] r_op;
+    reg       achou_g;
+    integer   jj, mm, oo;
+
+    always @* begin
+        for (jj = 0; jj < 3; jj = jj + 1) begin
+            rid[jj] = Rob_tail;
+            for (mm = 0; mm < jj; mm = mm + 1)
+                if (ent_valid[mm]) rid[jj] = rid[jj] + 5'd1;
+        end
+
+        for (jj = 0; jj < 3; jj = jj + 1) begin
+            for (oo = 0; oo < 2; oo = oo + 1) begin
+                r_op = (oo == 0) ? e_rs1[jj] : e_rs2[jj];
+                prod[jj][oo] = 6'b000000;
+                achou_g = 1'b0;
+
+                for (mm = 2; mm >= 0; mm = mm - 1) begin
+                    if (!achou_g && mm < jj && ent_valid[mm] && r_op != 5'd0 &&
+                        (e_dst[mm] == DST_REG || e_dst[mm] == DST_LOAD) &&
+                        e_rd[mm] == r_op) begin
+                        prod[jj][oo] = {1'b1, rid[mm]};   // rid, não ent_valid
+                        achou_g = 1'b1;
+                    end
+                end
+
+                if (!achou_g) prod[jj][oo] = buscar_produtor(r_op);
             end
         end
     end
@@ -329,6 +443,49 @@ module despacho(
         store2_rob_id = e2[78:74];  store2_dado = path2_rs2_data;
     end
 
+    integer a, b;
+    reg [5:0] pp;
+    reg       enviado_agora;
+
+    always @(posedge clk) begin
+        if (rst) begin
+            for (a = 0; a < 32; a = a + 1) begin
+                dep_op[a] <= 2'b00;
+                ok_op[a]  <= 2'b00;
+                dependencias[a][0] <= 5'd0;
+                dependencias[a][1] <= 5'd0;
+            end
+        end else begin
+            //Produtor foi enviado: marca ok nos dependentes
+            for (a = 0; a < 32; a = a + 1)
+                for (b = 0; b < 2; b = b + 1)
+                    if (dep_op[a][b] &&
+                        ((s1_ok && path1_rob_id == dependencias[a][b]) ||
+                        (s2_ok && path2_rob_id == dependencias[a][b]) ||
+                        (s3_ok && path3_rob_id == dependencias[a][b])))
+                        ok_op[a][b] <= 1'b1;
+
+            //Chegada de instruções vem depois, então tem prioridade sobre o passo
+            if (accept_in) begin
+                for (a = 0; a < 3; a = a + 1) begin
+                    if (ent_valid[a]) begin
+                        for (b = 0; b < 2; b = b + 1) begin
+                            pp = prod[a][b];
+                            dep_op[rid[a]][b]       <= pp[5];
+                            dependencias[rid[a]][b] <= pp[4:0];
+                            //se o produtor está sendo enviado neste mesmo ciclo, já nasce ok
+                            enviado_agora = pp[5] &&
+                                ((s1_ok && path1_rob_id == pp[4:0]) ||
+                                (s2_ok && path2_rob_id == pp[4:0]) ||
+                                (s3_ok && path3_rob_id == pp[4:0]));
+                            ok_op[rid[a]][b] <= enviado_agora;
+                        end
+                    end
+                end
+            end
+        end
+    end
+
     //------------------------------------------------------------------
     //Descarte: primeira posição mais nova que B (as seguintes também são)
     //------------------------------------------------------------------
@@ -392,16 +549,16 @@ module despacho(
                 sb_corte = sb_tail;
                 lb_corte = lb_tail;
                 for (q = 0; q < 3; q = q + 1) begin
-                    if (mei_valid[q]) begin
+                    if (ent_valid[q]) begin
                         case (q)
                             0: nova = {e_par[0], e_desv[0], (e_dst[0] == DST_LOAD || e_dst[0] == DST_STORE),
-                                       lb_corte, sb_corte, mei_alvo0, mei_previu0, Rob_tail + (w - tail),
+                                       lb_corte, sb_corte, alvo0, previu0, Rob_tail + (w - tail),
                                        mei_pc0, mei_ordem0, mei_instr0};
                             1: nova = {e_par[1], e_desv[1], (e_dst[1] == DST_LOAD || e_dst[1] == DST_STORE),
-                                       lb_corte, sb_corte, mei_alvo1, mei_previu1, Rob_tail + (w - tail),
+                                       lb_corte, sb_corte, alvo1, previu1, Rob_tail + (w - tail),
                                        mei_pc1, mei_ordem1, mei_instr1};
                             default: nova = {e_par[2], e_desv[2], (e_dst[2] == DST_LOAD || e_dst[2] == DST_STORE),
-                                       lb_corte, sb_corte, mei_alvo2, mei_previu2, Rob_tail + (w - tail),
+                                       lb_corte, sb_corte, alvo2, previu2, Rob_tail + (w - tail),
                                        mei_pc2, mei_ordem2, mei_instr2};
                         endcase
                         buffer[w[3:0]] <= nova;
