@@ -352,7 +352,6 @@ module processador (input clk, input rst);
         .q_espera(sb_q_espera), .q_hit(sb_q_hit), .q_dado(sb_q_dado),
         .mem_req(lb_mem_req), .mem_data(lb_mem_data), .mem_done(lb_mem_done),
         .lb_done(lb_done), .lb_rid(lb_rid),
-        .cv(cv_load),
         .lb_dado(lb_dado_pronto),   //IVAN FEATURE: dado do Load para o ROB (e o hazard)
         .stop(lb_stop),
         .lb_tail(lb_tail),  //IVAN FEATURE
