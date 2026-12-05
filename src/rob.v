@@ -14,6 +14,16 @@
 //     substitui o endereço em result; só então o Load fica pronto.
 //   - Commit: expõe destino, rd e resultado das instruções que saem (c*), e o
 //     rob_id delas (crob_id*) para o hazard.
+//   - Consulta de operandos: o despacho apresenta as 3 instruções mais antigas
+//     da fila (qrid, qrs1, qrs2). Para cada operando, o ROB procura entre head
+//     e qrid-1 o produtor mais recente (escreve rd == rs) e responde:
+//       rs = 0                 → espera 0, op = 0
+//       sem produtor           → espera 0, op = valor do banco (vb)
+//       produtor pronto        → espera 0, op = result do produtor
+//       produtor não pronto    → espera 1 (op sem valor)
+//     A resposta usa o estado do início do ciclo: um resultado que chega no
+//     ciclo só aparece no seguinte. Um produtor que faz commit no ciclo ainda
+//     responde por result; no seguinte, o valor já está no banco.
 //   - Recuperação: quando o caminho de desvio erra (flush), valida o desvio B
 //     (ainda ocupado?), volta o tail para B+1 e limpa as entradas mais novas.
 //     Repassa flush_ok e rob_head para as outras unidades.
@@ -58,6 +68,17 @@ module rob(
     input  wire        lb_done,                      // Um Load terminou: pode commitar
     input  wire [4:0]  lb_rid,                       // rob_id desse Load
     input  wire [31:0] lb_dado,                      // Dado desse Load
+
+    //---- Consulta de operandos: despacho (3 mais antigas da fila) e banco ----
+    input  wire [4:0]  qrid1, qrid2, qrid3,          // rob_id de cada instrução
+    input  wire [4:0]  qrs1_1, qrs1_2, qrs1_3,       // rs1 (0 se não usa)
+    input  wire [4:0]  qrs2_1, qrs2_2, qrs2_3,       // rs2 (0 se não usa)
+    input  wire [31:0] vb1_1, vb1_2, vb1_3,          // Valor de rs1 lido do banco
+    input  wire [31:0] vb2_1, vb2_2, vb2_3,          // Valor de rs2 lido do banco
+    output reg         espera1_1, espera1_2, espera1_3, // rs1 ainda não disponível
+    output reg         espera2_1, espera2_2, espera2_3, // rs2 ainda não disponível
+    output reg  [31:0] op1_1, op1_2, op1_3,          // Valor de rs1
+    output reg  [31:0] op2_1, op2_2, op2_3,          // Valor de rs2
 
     //---- Commit: banco, buffers e hazard (0 quando a instrução não sai) ----
     output wire [2:0]  cdst1, cdst2, cdst3,          // Destino
@@ -136,6 +157,49 @@ module rob(
     wire aceita2  = ({1'b0, dist_r2} < ocupadas);
     wire aceita3  = ({1'b0, dist_r3} < ocupadas);
     wire aceita_lb = ({1'b0, dist_lb} < ocupadas);
+
+    // Consulta de operandos: 6 buscas (3 instruções x 2 operandos).
+    // O laço vai do head para frente; a última correspondência é o produtor
+    // mais recente. Store não escreve registrador (e desvios chegam com rd = 0).
+    reg [4:0]  c_rid [0:5];
+    reg [4:0]  c_rs  [0:5];
+    reg [31:0] c_vb  [0:5];
+    reg        c_esp [0:5];
+    reg [31:0] c_val [0:5];
+    reg        achou, prod_pronto;
+    reg [31:0] prod_val;
+    reg [4:0]  pos_c, dist_x;
+    integer q, k;
+
+    always @(*) begin
+        c_rid[0] = qrid1; c_rs[0] = qrs1_1; c_vb[0] = vb1_1;
+        c_rid[1] = qrid1; c_rs[1] = qrs2_1; c_vb[1] = vb2_1;
+        c_rid[2] = qrid2; c_rs[2] = qrs1_2; c_vb[2] = vb1_2;
+        c_rid[3] = qrid2; c_rs[3] = qrs2_2; c_vb[3] = vb2_2;
+        c_rid[4] = qrid3; c_rs[4] = qrs1_3; c_vb[4] = vb1_3;
+        c_rid[5] = qrid3; c_rs[5] = qrs2_3; c_vb[5] = vb2_3;
+
+        for (q = 0; q < 6; q = q + 1) begin
+            achou = 1'b0; prod_pronto = 1'b0; prod_val = 32'b0;
+            dist_x = c_rid[q] - head[4:0];      // entradas mais antigas que a instrução
+            for (k = 0; k < 32; k = k + 1) begin
+                pos_c = head[4:0] + k[4:0];
+                if (k < dist_x && dst[pos_c] != 3'b100 && rd[pos_c] == c_rs[q]) begin
+                    achou       = 1'b1;
+                    prod_pronto = ready[pos_c];
+                    prod_val    = result[pos_c];
+                end
+            end
+            if (c_rs[q] == 5'd0) begin c_esp[q] = 1'b0;         c_val[q] = 32'b0;   end
+            else if (!achou)     begin c_esp[q] = 1'b0;         c_val[q] = c_vb[q]; end
+            else                 begin c_esp[q] = !prod_pronto; c_val[q] = prod_val; end
+        end
+
+        {espera1_1, espera2_1, espera1_2, espera2_2, espera1_3, espera2_3} =
+            {c_esp[0], c_esp[1], c_esp[2], c_esp[3], c_esp[4], c_esp[5]};
+        {op1_1, op2_1, op1_2, op2_2, op1_3, op2_3} =
+            {c_val[0], c_val[1], c_val[2], c_val[3], c_val[4], c_val[5]};
+    end
 
     reg [4:0] dist_i;
 

@@ -26,6 +26,13 @@ wire [31:0] cr1, cr2, cr3;
 wire        stop;
 wire [4:0]  rob_tail;
 
+// Consulta de operandos
+reg  [4:0]  qrid1, qrid2, qrid3;
+reg  [4:0]  qrs1_1, qrs1_2, qrs1_3, qrs2_1, qrs2_2, qrs2_3;
+reg  [31:0] vb1_1, vb1_2, vb1_3, vb2_1, vb2_2, vb2_3;
+wire        espera1_1, espera1_2, espera1_3, espera2_1, espera2_2, espera2_3;
+wire [31:0] op1_1, op1_2, op1_3, op2_1, op2_2, op2_3;
+
 //IVAN FEATURE: recuperação
 reg         flush;
 reg  [4:0]  flush_rob_id;
@@ -47,6 +54,15 @@ rob U_rob (
     .cr1(cr1), .cr2(cr2), .cr3(cr3),
     .lrid(lrid_dummy), .lready(lready), .laddr(laddr),
     .lb_done(lb_done), .lb_rid(lb_rid), .lb_dado(lb_dado),
+    .qrid1(qrid1), .qrid2(qrid2), .qrid3(qrid3),
+    .qrs1_1(qrs1_1), .qrs1_2(qrs1_2), .qrs1_3(qrs1_3),
+    .qrs2_1(qrs2_1), .qrs2_2(qrs2_2), .qrs2_3(qrs2_3),
+    .vb1_1(vb1_1), .vb1_2(vb1_2), .vb1_3(vb1_3),
+    .vb2_1(vb2_1), .vb2_2(vb2_2), .vb2_3(vb2_3),
+    .espera1_1(espera1_1), .espera1_2(espera1_2), .espera1_3(espera1_3),
+    .espera2_1(espera2_1), .espera2_2(espera2_2), .espera2_3(espera2_3),
+    .op1_1(op1_1), .op1_2(op1_2), .op1_3(op1_3),
+    .op2_1(op2_1), .op2_2(op2_2), .op2_3(op2_3),
     .stop(stop),
     .rob_tail(rob_tail),
     //IVAN FEATURE
@@ -145,6 +161,10 @@ initial begin
     lb_done = 0; lb_rid = 5'b0; lb_dado = 32'b0;
     lrid_dummy = 5'b0;
     flush = 0; flush_rob_id = 5'd0;  //IVAN FEATURE
+    {qrid1, qrid2, qrid3} = 15'b0;
+    {qrs1_1, qrs1_2, qrs1_3, qrs2_1, qrs2_2, qrs2_3} = 30'b0;
+    vb1_1 = 32'd1001; vb2_1 = 32'd1002; vb1_2 = 32'd1003;
+    vb2_2 = 32'd1004; vb1_3 = 32'd1005; vb2_3 = 32'd1006;
     @(posedge clk); #1;
     rst = 0;
 
@@ -316,6 +336,52 @@ initial begin
           "commitadas liberadas");
     @(posedge clk); #1;
     checa(U_rob.head === 6'd4 && U_rob.tail === 6'd4, "B commita e o ROB esvazia");
+
+    // Consulta de operandos
+    // rob 0: x6 | rob 1: x5 | rob 2: x5 | rob 3: Store (rd=5, deve ser ignorado)
+    // rob 4: Load x8 | rob 5: x9
+    // Banco: vb1_1=1001 vb2_1=1002 vb1_2=1003 vb2_2=1004 vb1_3=1005 vb2_3=1006
+    $display("\n=== TESTE 15: consulta de operandos ===");
+    rst = 1; @(posedge clk); #1; rst = 0;
+    despacha(3'b111, 3'b000,3'b000,3'b000, 5'd6,5'd5,5'd5);   // rob 0,1,2
+    despacha(3'b111, 3'b100,3'b010,3'b000, 5'd5,5'd8,5'd9);   // rob 3,4,5
+    qrid1 = 5'd3; qrs1_1 = 5'd5;  qrs2_1 = 5'd6;   // slot 1: Store
+    qrid2 = 5'd4; qrs1_2 = 5'd5;  qrs2_2 = 5'd0;   // slot 2: Load
+    qrid3 = 5'd5; qrs1_3 = 5'd10; qrs2_3 = 5'd8;   // slot 3
+    #1;
+    checa(espera1_1 === 1'b1 && espera2_1 === 1'b1, "slot 1: produtores nao prontos");
+    checa(espera1_2 === 1'b1, "slot 2: produtor de x5 nao pronto");
+    checa(espera2_2 === 1'b0 && op2_2 === 32'd0, "rs = 0: sem espera, valor 0");
+    checa(espera1_3 === 1'b0 && op1_3 === 32'd1005, "sem produtor: valor do banco");
+    checa(espera2_3 === 1'b1, "depende do Load: espera");
+
+    writeback(3'b001, 5'd1,5'd0,5'd0, 32'd100,32'd0,32'd0);  // rob 1 (x5) pronto
+    checa(espera1_1 === 1'b1, "produtor mais recente (rob 2) nao pronto");
+    qrid1 = 5'd2; #1;
+    checa(espera1_1 === 1'b0 && op1_1 === 32'd100, "rob 2 le x5 do rob 1 pronto");
+    qrid1 = 5'd3; #1;
+
+    writeback(3'b001, 5'd2,5'd0,5'd0, 32'd200,32'd0,32'd0);  // rob 2 (x5) pronto
+    checa(espera1_1 === 1'b0 && op1_1 === 32'd200, "o produtor mais recente vence");
+    checa(espera1_2 === 1'b0 && op1_2 === 32'd200, "Store (rd=5) nao e produtor");
+
+    writeback(3'b001, 5'd4,5'd0,5'd0, 32'h40,32'd0,32'd0);   // endereço do Load
+    checa(espera2_3 === 1'b1, "endereco do Load nao libera o dependente");
+    lb_done = 1; lb_rid = 5'd4; lb_dado = 32'd888;
+    @(posedge clk); #1;
+    lb_done = 0;
+    checa(espera2_3 === 1'b0 && op2_3 === 32'd888, "dado do Load entregue ao dependente");
+
+    qrid1 = 5'd0; qrs1_1 = 5'd6; #1;
+    checa(espera1_1 === 1'b0 && op1_1 === 32'd1001, "a propria instrucao nao conta");
+    qrid1 = 5'd3; qrs1_1 = 5'd5; #1;
+
+    writeback(3'b001, 5'd0,5'd0,5'd0, 32'd60,32'd0,32'd0);   // rob 0 (x6): 0, 1 e 2 commitam
+    checa(crob_id1 === 5'd0 && crob_id3 === 5'd2, "rob 0, 1 e 2 commitando");
+    checa(espera2_1 === 1'b0 && op2_1 === 32'd60, "produtor commitando ainda responde");
+    @(posedge clk); #1;
+    checa(U_rob.head === 6'd3, "head = 3");
+    checa(op1_1 === 32'd1001 && op2_1 === 32'd1002, "depois do commit, valor do banco");
 
     if (erros == 0)
         $display("\nTESTES VERIFICADOS PASSARAM");
