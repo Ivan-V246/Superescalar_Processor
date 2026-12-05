@@ -10,9 +10,9 @@
 //   - Execução (Load em mem_ptr): pergunta ao ROB se o endereço já foi
 //     calculado (lrid/lready) e ao Store Buffer se pode ler (q_*). Termina
 //     por forwarding (no mesmo ciclo) ou pela MED (um ciclo depois do mem_req).
-//   - Resultado: avisa o ROB e o hazard (lb_done, lb_rid) e guarda o dado.
-//   - Commit: o ROB avisa quantos Loads foram commitados (cv), sempre em ordem;
-//     os dados saem em lb_dado1..3 para o banco de registradores.
+//   - Resultado: entrega o dado ao ROB (lb_done, lb_rid, lb_dado), que o
+//     leva ao banco no commit.
+//   - Commit: o ROB avisa quantos Loads foram commitados (cv), sempre em ordem.
 //   - Recuperação: no flush, descarta os Loads mais novos que B e ignora a
 //     resposta da memória de um Load descartado.
 //
@@ -59,13 +59,13 @@ module load_buffer(
     input  wire [31:0] mem_data,                   // Dado lido, já com a extensão
     input  wire        mem_done,                   // Resposta da leitura
 
-    //---- Resultado: ROB e hazard ----
+    //---- Resultado: ROB ----
     output wire        lb_done,                    // Um Load terminou neste ciclo
     output wire [4:0]  lb_rid,                     // rob_id desse Load
+    output wire [31:0] lb_dado,                    // Dado desse Load, já com a extensão
 
-    //---- Commit: ROB e banco de registradores ----
+    //---- Commit: ROB ----
     input  wire [2:0]  cv,                         // Quais commits do ciclo são Load
-    output wire [31:0] lb_dado1, lb_dado2, lb_dado3,// Dados dos Loads commitados, em ordem
 
     //---- Recuperação: aviso do ROB ----
     input  wire        flush_ok,                   // Desvio B errou e ainda está no ROB
@@ -78,13 +78,10 @@ module load_buffer(
 );
 
     reg [4:0]  rob_id [0:15];
-    reg [31:0] dado   [0:15];
     reg [4:0]  idade  [0:15]; // Tail do Store Buffer na alocação: Stores antes dele são mais antigos.
     reg [2:0]  f3     [0:15];
     reg [4:0] head, mem_ptr, tail;
 
-    wire [4:0] head2 = head + 1;
-    wire [4:0] head3 = head + 2;
     wire [4:0] tail2 = tail + 1;
     wire [4:0] tail3 = tail + 2;
 
@@ -154,10 +151,7 @@ module load_buffer(
     // mem_ptr só avança quando o Load termina, então ele ainda aponta para esse Load
     assign lb_done = termina;
     assign lb_rid  = rob_id[mem_ptr[3:0]];
-
-    assign lb_dado1 = dado[head[3:0]];
-    assign lb_dado2 = dado[head2[3:0]];
-    assign lb_dado3 = dado[head3[3:0]];
+    assign lb_dado = dado_lido;
 
     assign stop = ((tail - head) > 5'd13);
 
@@ -172,7 +166,6 @@ module load_buffer(
             descarta_resposta <= 1'b0;
             for (i = 0; i < 16; i = i + 1) begin
                 rob_id[i] <= 5'b0;
-                dado[i]   <= 32'b0;
                 idade[i]  <= 5'b0;
                 f3[i]     <= 3'b010;
             end
@@ -191,7 +184,7 @@ module load_buffer(
             descarta_resposta <= flush_ok && mem_req && ((mem_ptr - head) >= n_mantidos);
 
             //Cada Load guarda o rob_id, a idade e o funct3 na sua posição
-            //(o dado chega depois, na execução). No flush não há alocação.
+            //No flush não há alocação.
             if (!flush_ok)
             case({is_load1, is_load2, is_load3})
                 3'b001: begin
@@ -223,10 +216,8 @@ module load_buffer(
                 default: ;
             endcase
 
-            if(termina) begin
-                dado[mem_ptr[3:0]] <= dado_lido;
+            if(termina)
                 mem_ptr <= mem_ptr + 1;
-            end
 
             //Se o mem_ptr (depois do avanço deste ciclo) passou do corte,
             //volta para o novo tail. Fica por último para vencer o avanço.

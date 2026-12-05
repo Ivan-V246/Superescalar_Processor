@@ -30,7 +30,7 @@ wire [4:0]  lrid;
 wire        mem_req;
 wire        lb_done;
 wire [4:0]  lb_rid;
-wire [31:0] lb_dado1, lb_dado2, lb_dado3;
+wire [31:0] lb_dado;
 wire        stop;
 
 //IVAN FEATURE: tamanho dos acessos (padrão: palavra)
@@ -47,9 +47,8 @@ load_buffer U_lb (
     .q_hit(q_hit), .q_dado(q_dado),
     .flush_ok(flush_ok), .flush_rob_id(flush_rob_id), .rob_head(rob_head),  //IVAN FEATURE
     .mem_req(mem_req), .mem_data(mem_data), .mem_done(mem_done),
-    .lb_done(lb_done), .lb_rid(lb_rid),
+    .lb_done(lb_done), .lb_rid(lb_rid), .lb_dado(lb_dado),
     .cv(cv),
-    .lb_dado1(lb_dado1), .lb_dado2(lb_dado2), .lb_dado3(lb_dado3),
     .stop(stop),
     //IVAN FEATURE: tamanho dos acessos
     .funct3_1(f3_1), .funct3_2(f3_2), .funct3_3(f3_3),
@@ -128,8 +127,7 @@ task mostra_estado;
             U_lb.head, U_lb.mem_ptr, U_lb.tail, stop);
         $display("  lrid=%0d lready=%b mem_req=%b lb_done=%b lb_rid=%0d",
             lrid, lready, mem_req, lb_done, lb_rid);
-        $display("  dado1=%0d dado2=%0d dado3=%0d",
-            lb_dado1, lb_dado2, lb_dado3);
+        $display("  lb_dado=%0d", lb_dado);
         $display("  is_load=%b%b%b dispatched=%0d",
             U_lb.is_load1, U_lb.is_load2, U_lb.is_load3, U_lb.dispatched);
     end
@@ -263,10 +261,10 @@ initial begin
     checa(lb_done === 1'b0 && mem_req === 1'b0, "q_espera tem prioridade sobre q_hit");
     q_espera = 0; #1;
     checa(lb_done === 1'b1 && lb_rid === 5'd29, "forwarding termina no mesmo ciclo");
+    checa(lb_dado === 32'd777, "lb_dado: dado do forwarding");
     checa(mem_req === 1'b0, "forwarding nao acessa a memoria");
     @(posedge clk); #1;
     q_hit = 0; q_dado = 32'd0; lready = 0;
-    checa(U_lb.dado[U_lb.head[3:0]] === 32'd777, "dado do forwarding gravado");
     checa(lrid === 5'd30, "mem_ptr avancou para o proximo Load");
 
     lready = 1; #1;
@@ -274,13 +272,12 @@ initial begin
     @(posedge clk); #1;
     mem_data = 32'd888; mem_done = 1; #1;
     checa(lb_done === 1'b1 && lb_rid === 5'd30, "lb_rid correto na resposta da memoria");
+    checa(lb_dado === 32'd888, "lb_dado: dado da memoria");
     @(posedge clk); #1;
     mem_done = 0; lready = 0;
 
-    cv = 3'b011; crob_id1 = 5'd29; crob_id2 = 5'd30; #1;
-    checa(lb_dado1 === 32'd777 && lb_dado2 === 32'd888, "dados no commit: forwarding e memoria");
-    @(posedge clk); #1;
-    cv = 3'b0;
+    commita(3'b011, 5'd29, 5'd30, 5'd0);
+    checa(U_lb.head === U_lb.tail, "Loads do teste 4c aposentados");
 
     //IVAN FEATURE: Teste 4d: recuperação (flush de desvio)
     // rob_head = 10; Loads por rob_id; B é o desvio que errou
@@ -338,11 +335,10 @@ initial begin
     flush_ok = 1; flush_rob_id = 5'd23;                     // 22 é mais antigo, 24 mais novo
     #1;
     checa(lb_done === 1'b1 && lb_rid === 5'd22, "Load antigo termina no ciclo do flush");
+    checa(lb_dado === 32'd55, "lb_dado do Load antigo");
     @(posedge clk); #1;
     mem_done = 0; flush_ok = 0; lready = 0;
     checa(U_lb.mem_ptr === p0 + 5'd3 && U_lb.tail === p0 + 5'd3, "mantem 22, descarta 24");
-    p0 = p0 + 5'd2;  // posição do Load 22 (o buffer usa só os 4 bits de baixo)
-    checa(U_lb.dado[p0[3:0]] === 32'd55, "dado do Load antigo gravado");
 
     // Esvazia: commit de 11, 13 e 22
     commita(3'b111, 5'd11, 5'd13, 5'd22);
@@ -384,9 +380,13 @@ initial begin
     checa(U_lb.tail === p0 + 5'd3, "tail depois do Load 3");
     checa(U_lb.mem_ptr === p0 + 5'd2, "mem_ptr no Load 3");
     checa(lrid === 5'd3, "proximo Load a executar e o 3");
-    executa_load(32'h28, 32'd73, 0, 1);                     // Load 3
-    p0 = p0 + 5'd2;
-    checa(U_lb.dado[p0[3:0]] === 32'd73, "dado do Load 3 gravado");
+    // Load 3, pela memória
+    lready = 1;
+    @(posedge clk); #1;
+    mem_data = 32'd73; mem_done = 1; #1;
+    checa(lb_done === 1'b1 && lb_rid === 5'd3 && lb_dado === 32'd73, "lb_dado do Load 3");
+    @(posedge clk); #1;
+    mem_done = 0; lready = 0;
     commita(3'b001, 5'd3, 5'd0, 5'd0);
     checa(U_lb.head === U_lb.tail && U_lb.mem_ptr === U_lb.tail, "Load 3 aposentado, buffer vazio");
     rob_head = 5'd0;

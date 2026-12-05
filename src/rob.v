@@ -10,8 +10,8 @@
 //     (o despacho o calcula a partir de rob_tail).
 //   - Resultado: chega pelo wb dos caminhos, identificado pelo rob_id.
 //     Loads: o wb traz o endereço (addr_ready); o Load Buffer lê esse endereço
-//     (lrid/laddr) e avisa quando terminou (lb_done), e só então fica pronto.
-//     O dado do Load vai ao banco pelo Load Buffer, não pelo ROB.
+//     (lrid/laddr) e, quando termina, entrega o dado (lb_done/lb_dado), que
+//     substitui o endereço em result; só então o Load fica pronto.
 //   - Commit: expõe destino, rd e resultado das instruções que saem (c*), e o
 //     rob_id delas (crob_id*) para o hazard.
 //   - Recuperação: quando o caminho de desvio erra (flush), valida o desvio B
@@ -57,6 +57,7 @@ module rob(
     output wire [31:0] laddr,                        // Endereço do Load
     input  wire        lb_done,                      // Um Load terminou: pode commitar
     input  wire [4:0]  lb_rid,                       // rob_id desse Load
+    input  wire [31:0] lb_dado,                      // Dado desse Load
 
     //---- Commit: banco, buffers e hazard (0 quando a instrução não sai) ----
     output wire [2:0]  cdst1, cdst2, cdst3,          // Destino
@@ -79,7 +80,7 @@ module rob(
     reg        ready      [0:31];   // Resultado pronto: pode commitar
     reg [2:0]  dst        [0:31];   // Destino (banco, Load, Store)
     reg [4:0]  rd         [0:31];
-    reg [31:0] result     [0:31];   // Resultado (no Load, primeiro o endereço)
+    reg [31:0] result     [0:31];   // Resultado (no Load, primeiro o endereço, depois o dado)
     reg [5:0] head, tail;
 
     //Controle da Head
@@ -189,8 +190,12 @@ module rob(
                 else                    ready[rid3]      <= 1'b1;
             end
 
-            // Load Buffer sinaliza que o dado chegou — pode commitar
-            if(lb_done && aceita_lb) ready[lb_rid] <= 1'b1;
+            // Load Buffer entrega o dado — pode commitar. O endereço não é mais
+            // usado (o LB já leu), então o dado o substitui e sai no commit.
+            if(lb_done && aceita_lb) begin
+                result[lb_rid] <= lb_dado;
+                ready[lb_rid]  <= 1'b1;
+            end
 
             // Se foi commitada, deixa de estar pronta (a posição fica livre)
             if(c1) begin addr_ready[head[4:0]]  <= 1'b0; ready[head[4:0]]  <= 1'b0; end

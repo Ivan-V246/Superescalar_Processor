@@ -95,7 +95,6 @@ module processador (input clk, input rst);
     wire [4:0]  lrid, lb_rid;
     wire        lready, lb_done, lb_mem_req, lb_stop;
     wire [31:0] laddr;
-    wire [31:0] lb_dado1, lb_dado2, lb_dado3;
     reg         lb_mem_done;
     reg  [31:0] lb_mem_data;
     wire [2:0]  cv_load;
@@ -121,7 +120,7 @@ module processador (input clk, input rst);
     wire        hazard0, hazard1;                     //hazard -> despacho: segura ou não
     wire [31:0] banco_p1_rs1, banco_p1_rs2;           //valor lido no banco (pode estar velho)
     wire [31:0] banco_p2_rs1, banco_p2_rs2;
-    wire [31:0] lb_dado_pronto;                       //dado do load que acabou de ficar pronto
+    wire [31:0] lb_dado_pronto;                       //IVAN FEATURE: load buffer -> ROB e hazard: dado do Load que terminou
 
     // ---- despacho ----
     wire [4:0] al_rs1_0, al_rs1_1, al_rs1_2, al_rs2_0, al_rs2_1, al_rs2_2;
@@ -192,19 +191,17 @@ module processador (input clk, input rst);
     assign we_banco[1] = (commit_dst2 == 3'b000) | cv_load[1];
     assign we_banco[2] = (commit_dst3 == 3'b000) | cv_load[2];
 
-    assign wdado1 = cv_load[0] ? lb_dado1 : commit_r1;
-    assign wdado2 = cv_load[1] ? (cv_load[0] ? lb_dado2 : lb_dado1) : commit_r2;
-    assign wdado3 = cv_load[2] ? ((cv_load[0] & cv_load[1]) ? lb_dado3 :
-                                  (cv_load[0] | cv_load[1]) ? lb_dado2 : lb_dado1) : commit_r3;
+    //IVAN FEATURE: o dado do Load já está no ROB (result), então todo commit escreve cr
+    assign wdado1 = commit_r1;
+    assign wdado2 = commit_r2;
+    assign wdado3 = commit_r3;
 
     assign cv_store[0] = (commit_dst1 == 3'b100);
     assign cv_store[1] = (commit_dst2 == 3'b100);
     assign cv_store[2] = (commit_dst3 == 3'b100);
 
     // ---- hazard e forwarding ----
-    //O load termina de dois jeitos: lendo a memória (lb_mem_done = 1) ou pegando o dado
-    //direto do store buffer (forwarding de store). Aqui escolhe qual dos dois chegou.
-    assign lb_dado_pronto = lb_mem_done ? lb_mem_data : sb_q_dado;
+    //IVAN FEATURE: o dado do Load (memória ou forwarding) vem pronto do load buffer (lb_dado)
 
     //O banco agora entrega os valores para o hazard_forwarding (banco_p*), e é ele que
     //entrega o valor certo para os caminhos e o despacho (p1_rs1_val etc.)
@@ -307,6 +304,7 @@ module processador (input clk, input rst);
         // loads e stores
         .lrid(lrid), .lready(lready), .laddr(laddr),
         .lb_done(lb_done), .lb_rid(lb_rid),
+        .lb_dado(lb_dado_pronto),   //IVAN FEATURE: dado do Load, sai no commit (cr)
 
         // para o despacho
         .stop(rob_stop),
@@ -355,7 +353,7 @@ module processador (input clk, input rst);
         .mem_req(lb_mem_req), .mem_data(lb_mem_data), .mem_done(lb_mem_done),
         .lb_done(lb_done), .lb_rid(lb_rid),
         .cv(cv_load),
-        .lb_dado1(lb_dado1), .lb_dado2(lb_dado2), .lb_dado3(lb_dado3),
+        .lb_dado(lb_dado_pronto),   //IVAN FEATURE: dado do Load para o ROB (e o hazard)
         .stop(lb_stop),
         .lb_tail(lb_tail),  //IVAN FEATURE
 

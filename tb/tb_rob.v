@@ -16,6 +16,7 @@ wire        lready;
 wire [31:0] laddr;
 reg         lb_done;
 reg  [4:0]  lb_rid;
+reg  [31:0] lb_dado;
 
 // Saídas do ROB
 wire [2:0]  cdst1, cdst2, cdst3;
@@ -45,7 +46,7 @@ rob U_rob (
     .crob_id1(crob_id1), .crob_id2(crob_id2), .crob_id3(crob_id3),
     .cr1(cr1), .cr2(cr2), .cr3(cr3),
     .lrid(lrid_dummy), .lready(lready), .laddr(laddr),
-    .lb_done(lb_done), .lb_rid(lb_rid),
+    .lb_done(lb_done), .lb_rid(lb_rid), .lb_dado(lb_dado),
     .stop(stop),
     .rob_tail(rob_tail),
     //IVAN FEATURE
@@ -141,7 +142,7 @@ initial begin
     wb = 3'b0;
     {rid1,rid2,rid3} = 15'b0;
     {r1,r2,r3}       = 96'b0;
-    lb_done = 0; lb_rid = 5'b0;
+    lb_done = 0; lb_rid = 5'b0; lb_dado = 32'b0;
     lrid_dummy = 5'b0;
     flush = 0; flush_rob_id = 5'd0;  //IVAN FEATURE
     @(posedge clk); #1;
@@ -177,10 +178,14 @@ initial begin
     $display("\n=== TESTE 6: Writeback Load — seta addr_ready, nao ready ===");
     writeback(3'b001, 5'd5,5'd0,5'd0, 32'd999,32'd0,32'd0);
     #2; mostra_estado;
+    lrid_dummy = 5'd5; #1;
+    checa(lready === 1'b1 && laddr === 32'd999, "Load: endereco disponivel ao LB");
+    checa(U_rob.ready[5] === 1'b0, "Load: so o endereco nao basta para commitar");
     $display("  Load Buffer sinaliza lb_done...");
-    lb_done = 1; lb_rid = 5'd5;
+    lb_done = 1; lb_rid = 5'd5; lb_dado = 32'd555;
     @(posedge clk); #1;
     lb_done = 0;
+    checa(cdst1 === 3'b010 && cr1 === 32'd555, "Load: commit sai com o dado, nao o endereco");
     #2; mostra_estado;
 
     $display("\n=== TESTE 7: Reset ===");
