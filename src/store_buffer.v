@@ -115,10 +115,10 @@ module store_buffer(
     reg  [4:0] ptr;
     integer k;
 
-    //Acessos de tamanhos diferentes
-    //Assumimos que o programa só faz acessos alinhados (lh/lhu/sh em endereço par, lw/sw em
-    //múltiplo de 4).
-    //Dois acessos se sobrepõem se estão na mesma palavra e as máscaras de bytes se cruzam.
+    // Acessos de tamanhos diferentes
+    // Assumimos que o programa só faz acessos alinhados (lh/lhu/sh em endereço par, lw/sw em
+    // múltiplo de 4).
+    // Dois acessos se sobrepõem se estão na mesma palavra e as máscaras de bytes se cruzam.
     //  - Store no mesmo endereço e do mesmo tamanho do Load: cobre o Load inteiro, forwarding;
     //  - Qualquer outra sobreposição: o Load espera o Store ser escrito na memória.
 
@@ -126,9 +126,9 @@ module store_buffer(
         input [2:0] f;
         input [1:0] a;
         case (f[1:0])
-            2'b00:   mascara = 4'b0001 << a;   //byte
-            2'b01:   mascara = 4'b0011 << a;   //meia palavra
-            default: mascara = 4'b1111;        //palavra
+            2'b00:   mascara = 4'b0001 << a;   // byte
+            2'b01:   mascara = 4'b0011 << a;   // meia palavra
+            default: mascara = 4'b1111;        // palavra
         endcase
     endfunction
 
@@ -136,11 +136,11 @@ module store_buffer(
         input [2:0]  f;
         input [31:0] d;
         case (f)
-            3'b000:  estende = {{24{d[7]}},  d[7:0]};    //lb
-            3'b001:  estende = {{16{d[15]}}, d[15:0]};   //lh
-            3'b100:  estende = {24'b0, d[7:0]};          //lbu
-            3'b101:  estende = {16'b0, d[15:0]};         //lhu
-            default: estende = d;                        //lw
+            3'b000:  estende = {{24{d[7]}},  d[7:0]};    // lb
+            3'b001:  estende = {{16{d[15]}}, d[15:0]};   // lh
+            3'b100:  estende = {24'b0, d[7:0]};          // lbu
+            3'b101:  estende = {16'b0, d[15:0]};         // lhu
+            default: estende = d;                        // lw
         endcase
     endfunction
 
@@ -162,7 +162,7 @@ module store_buffer(
                 if (!addr_ok[ptr[3:0]]) begin
                     q_espera = 1'b1;
                 end else if (sobrepoe) begin
-                    //Se o Store que coincide não possui o dado ainda, ou não cobre o Load inteiro: o Load espera;
+                    // Se o Store que coincide ainda não tem o dado, ou não cobre o Load inteiro, o Load espera
                     if (cobre && dado_ok[ptr[3:0]]) begin
                         q_hit    = 1'b1;
                         q_espera = 1'b0;
@@ -181,10 +181,10 @@ module store_buffer(
     wire [4:0] n_pendentes = tail - cptr;
     reg  [4:0] off;
 
-    //Recuperação
-    //Só a região não commitada [cptr, tail) pode ter Stores mais novos que B.
-    //Os commitados têm rob_id já liberado pelo ROB. Na ordem do programa, os mais
-    //antigos que B formam o início da região: o novo tail é cptr + n_mantidos.
+    // Recuperação
+    // Só a região não commitada [cptr, tail) pode ter Stores mais novos que B.
+    // Os commitados têm rob_id já liberado pelo ROB. Na ordem do programa, os mais
+    // antigos que B formam o início da região: o novo tail é cptr + n_mantidos.
     wire [4:0] dist_B = flush_rob_id - rob_head;
     reg  [4:0] n_mantidos;
     reg  [4:0] pos_m, dist_m;
@@ -217,14 +217,14 @@ module store_buffer(
                 f3[i]      <= 3'b010;
             end
         end else begin
-            //No flush, o tail volta para depois do último Store mais antigo
-            //que B, e as alocações do ciclo (caminho errado) são ignoradas;
+            // No flush, o tail volta para depois do último Store mais antigo
+            // que B, e as alocações do ciclo (caminho errado) são ignoradas
             if (flush_ok)
                 tail <= tail_flush;
             else
                 tail <= tail + dispatched;
 
-            //Cada Store guarda o rob_id e o funct3 na sua posição ao serem alocados; O dado chega depois, no envio;
+            // Cada Store guarda o rob_id e o funct3 na sua posição quando é alocado. O dado chega depois, no envio
             if (!flush_ok)
             case({is_store1, is_store2, is_store3})
 
@@ -264,7 +264,7 @@ module store_buffer(
                 default: ;
             endcase
 
-            //Entradas alocadas começam sem endereço e sem dado
+            // Entradas alocadas começam sem endereço e sem dado
             if (dispatched >= 3'd1 && !flush_ok) begin addr_ok[tail[3:0]]  <= 1'b0; dado_ok[tail[3:0]]  <= 1'b0; end
             if (dispatched >= 3'd2 && !flush_ok) begin addr_ok[tail2[3:0]] <= 1'b0; dado_ok[tail2[3:0]] <= 1'b0; end
             if (dispatched == 3'd3 && !flush_ok) begin addr_ok[tail3[3:0]] <= 1'b0; dado_ok[tail3[3:0]] <= 1'b0; end
@@ -279,7 +279,7 @@ module store_buffer(
                     if (wb[1] && rid2 == rob_id[i]) begin
                         addr[i] <= r2; addr_ok[i] <= 1'b1; end
 
-                    //Captura do dado enviado pelo despacho
+                    // Captura do dado enviado pelo despacho
                     if (store1_valid && store1_rob_id == rob_id[i]) begin
                         dado[i] <= store1_dado; dado_ok[i] <= 1'b1; end
 

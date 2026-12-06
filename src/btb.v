@@ -25,25 +25,25 @@
 module btb (
     input  wire       clk, rst,
 
-    //Consulta (busca)
-    input  wire [9:0] pc_busca,                  //PC do grupo: slots pc_busca, +4 e +8
-    output wire       previu0, previu1, previu2, //Previsão "pula" de cada slot
-    output wire [9:0] alvo0, alvo1, alvo2,       //Alvo previsto (vale se previu)
+    // Consulta (busca)
+    input  wire [9:0] pc_busca,                  // PC do grupo: slots pc_busca, +4 e +8
+    output wire       previu0, previu1, previu2, // Previsão "pula" de cada slot
+    output wire [9:0] alvo0, alvo1, alvo2,       // Alvo previsto (vale se previu)
 
-    //Atualização (caminho de desvio)
-    input  wire       upd_valid,                 //Um desvio foi resolvido
-    input  wire [9:0] upd_pc,                    //PC desse desvio
-    input  wire       upd_tomado,                //Se pulou
-    input  wire [9:0] upd_alvo                   //Para onde pulou
+    // Atualização (caminho de desvio)
+    input  wire       upd_valid,                 // Um desvio foi resolvido
+    input  wire [9:0] upd_pc,                    // PC desse desvio
+    input  wire       upd_tomado,                // Se pulou
+    input  wire [9:0] upd_alvo                   // Para onde pulou
 );
 
-    //Tabela
+    // Tabela
     reg        valido [0:31];
     reg [2:0]  tag    [0:31];
     reg [9:0]  alvo   [0:31];
     reg [1:0]  estado [0:31];
 
-    //Consulta
+    // Consulta
     wire [9:0] pc_s0 = pc_busca;
     wire [9:0] pc_s1 = pc_busca + 10'd4;
     wire [9:0] pc_s2 = pc_busca + 10'd8;
@@ -56,10 +56,10 @@ module btb (
     assign alvo1 = alvo[pc_s1[6:2]];
     assign alvo2 = alvo[pc_s2[6:2]];
 
-    //Atualização
+    // Atualização
     wire [4:0] pos_upd = upd_pc[6:2];
-    wire       nova    = !valido[pos_upd] || (tag[pos_upd] != upd_pc[9:7]);  //Posição vazia ou de outro desvio
-    wire [1:0] atual   = nova ? 2'b01 : estado[pos_upd];                     //Posição nova nasce em 01
+    wire       nova    = !valido[pos_upd] || (tag[pos_upd] != upd_pc[9:7]);  // Posição vazia ou de outro desvio
+    wire [1:0] atual   = nova ? 2'b01 : estado[pos_upd];                     // Posição nova nasce em 01
 
     reg [1:0] proximo;
     always @(*) begin

@@ -5,9 +5,10 @@
 // endereço dos loads e stores.
 //
 //   - Recebe a instrução com os operandos certos (do despacho, via consulta ao
-//     ROB) e o PC. (IVAN FEATURE)
+//     ROB) e o PC.
 //   - Calcula o resultado na ULA: o valor de rd, ou o endereço (rs1 + imm)
-//     nos loads e stores, que vai ao ROB e aos buffers.
+//     nos loads e stores, que vai ao ROB e ao Store Buffer (o Load Buffer lê
+//     o endereço do Load no ROB).
 //   - Não escreve no banco nem acessa a memória: isso é feito pelo ROB (commit)
 //     e pelos Load/Store Buffers.
 //   - Latência de 1 ciclo; aceita uma instrução por ciclo (ready sempre 1).
@@ -24,15 +25,15 @@ module caminho (
     input  wire [4:0]  rob_id,          // Posição no ROB
     input  wire [9:0]  pc,              // PC da instrução (usado pelo AUIPC)
 
-    output wire        ready,           // Sinal para receber novas instruções; Atualmente, sempre 1
+    output wire        ready,           // Livre para receber instrução (sempre 1: latência de 1 ciclo)
 
-    //---- Saídas: resultado para o ROB (1 ciclo depois) ---- (IVAN FEATURE)
+    //---- Saídas: resultado para o ROB (1 ciclo depois) ----
     output reg         wb,              // Instrução terminou
     output reg  [4:0]  rid,             // rob_id dela
     output reg  [31:0] r                // Valor de rd, ou endereço (load/store)
 );
 
-    // Campos da instrucao (IF_ID.v)
+    // Campos da instrução
     wire [6:0]  opcode = instr[6:0];
     wire [2:0]  funct3 = instr[14:12];
     wire [6:0]  funct7 = instr[31:25];
@@ -41,7 +42,8 @@ module caminho (
     wire [11:0] imm_S  = {instr[31:25], instr[11:7]};
     wire [19:0] imm_U  = instr[31:12];
 
-    // Controle (control.v)
+    // Controle: tipo da operação (ula_op) e origem dos operandos
+    // (alu_src1: rs1, PC ou 0; alu_src2: rs2 ou imediato)
     reg [1:0] ula_op, alu_src1, alu_src2;
 
     always @(*) begin
@@ -84,7 +86,7 @@ module caminho (
         endcase
     end
 
-    // Gerador de imediatos (RV32i.v)
+    // Gerador de imediatos: I (ULA e Load), S (Store), U (LUI e AUIPC)
     reg [31:0] imm_gen_output;
 
     always @(*) begin
@@ -115,14 +117,14 @@ module caminho (
         endcase
     end
 
-    // Controle da ULA (Ula_controler.v)
-    // AJUSTE 2: no tipo I, funct7 so vale para shifts
+    // Controle da ULA: escolhe a operação por funct3/funct7.
+    // No tipo I, os bits 31:25 são parte do imediato; só nos shifts (slli, srli,
+    // srai) eles funcionam como funct7
     wire [6:0] funct7_ula = (opcode == 7'b0010011 && funct3 != 3'b001 && funct3 != 3'b101)
                             ? 7'b0 : funct7;
 
     reg [3:0] operation;
 
-    // AJUSTE 3: sem rst
     always @(*) begin
         operation = 4'b0000;
         case (ula_op)
@@ -164,7 +166,7 @@ module caminho (
         endcase
     end
 
-    // ULA (ULA.v)
+    // ULA (deslocamentos usam só os 5 bits baixos, ULA_B[4:0])
     reg [31:0] C;
 
     always @(*) begin
@@ -176,7 +178,7 @@ module caminho (
             4'b0100: C = ULA_A & ULA_B;
             4'b0101: C = ULA_A << ULA_B[4:0];
             4'b0110: C = ULA_A >> ULA_B[4:0];
-            4'b0111: C = $signed(ULA_A) >>> ULA_B[4:0]; // AJUSTE 1: so ULA_B[4:0]
+            4'b0111: C = $signed(ULA_A) >>> ULA_B[4:0];
             4'b1000: C = ( $signed(ULA_A) < $signed(ULA_B) ) ? 32'b1 : 32'b0;
             4'b1001: C = ( ULA_A < ULA_B ) ? 32'b1 : 32'b0;
             default: C = ULA_A + ULA_B;

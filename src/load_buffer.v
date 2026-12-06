@@ -98,17 +98,17 @@ module load_buffer(
     assign lrid    = rob_id[mem_ptr[3:0]];
     assign q_idade = idade[mem_ptr[3:0]];
 
-    //O Load em mem_ptr é o que consulta o Store Buffer e o que pede a memória
+    // O Load em mem_ptr é o que consulta o Store Buffer e o que pede a memória
     assign q_funct3   = f3[mem_ptr[3:0]];
     assign mem_funct3 = f3[mem_ptr[3:0]];
 
-    reg        descarta_resposta;    //Ignora o mem_done do ciclo seguinte (Load descartado)
+    reg        descarta_resposta;    // Ignora o mem_done do ciclo seguinte (Load descartado)
     wire       mem_done_ok = mem_done & !descarta_resposta;
 
-    //Recuperação
-    //As entradas estão na ordem do programa, então as mais antigas que B formam o
-    //início da fila: o novo tail é mem_ptr + n_mantidos.
-    //Uma entrada é mais antiga que B se está mais perto do head do ROB que B.
+    // Recuperação
+    // As entradas estão na ordem do programa, então as mais antigas que B formam o
+    // início da fila: o novo tail é mem_ptr + n_mantidos.
+    // Uma entrada é mais antiga que B se está mais perto do head do ROB que B.
 
     wire [4:0] dist_B      = flush_rob_id - rob_head;
     wire [4:0] ocupadas_lb = tail - mem_ptr;
@@ -159,19 +159,19 @@ module load_buffer(
                 f3[i]     <= 3'b010;
             end
         end else begin
-            //No flush, o tail volta para depois do último Load mais antigo
-            //que B, e as alocações do ciclo (caminho errado) são ignoradas
+            // No flush, o tail volta para depois do último Load mais antigo
+            // que B, e as alocações do ciclo (caminho errado) são ignoradas
             if (flush_ok)
                 tail <= tail_flush;
             else
                 tail <= tail + dispatched;
 
-            //O Load em mem_ptr é o mais antigo: se ele foi descartado (nenhum é
-            //mantido) e pediu a memória neste ciclo, a resposta que chega no
-            //próximo ciclo é ignorada (vale só um ciclo)
+            // O Load em mem_ptr é o mais antigo: se ele foi descartado (nenhum é
+            // mantido) e pediu a memória neste ciclo, a resposta que chega no
+            // próximo ciclo é ignorada (vale só um ciclo)
             descarta_resposta <= flush_ok && mem_req && (n_mantidos == 5'd0);
 
-            //Cada Load guarda o rob_id, a idade e o funct3 na sua posição; no flush não há alocação
+            // Cada Load guarda o rob_id, a idade e o funct3 na sua posição; no flush não há alocação
             if (!flush_ok)
             case({is_load1, is_load2, is_load3})
                 3'b001: begin
@@ -203,8 +203,8 @@ module load_buffer(
                 default: ;
             endcase
 
-            //Avança quando o Load termina. No flush, o corte nunca fica antes do
-            //mem_ptr; só não avança se o Load que terminou foi descartado
+            // Avança quando o Load termina. No flush, o corte nunca fica antes do
+            // mem_ptr; só não avança se o Load que terminou foi descartado
             if (termina && !(flush_ok && n_mantidos == 5'd0))
                 mem_ptr <= mem_ptr + 5'd1;
         end

@@ -99,45 +99,46 @@ module rob(
     reg        addr_ready [0:31];   // Load: endereço pronto, o Load Buffer pode ler
     reg        ready      [0:31];   // Resultado pronto: pode commitar
     reg [2:0]  dst        [0:31];   // Destino (banco, Load, Store)
-    reg [4:0]  rd         [0:31];
+    reg [4:0]  rd         [0:31];   // Registrador de destino
     reg [31:0] result     [0:31];   // Resultado (no Load, primeiro o endereço, depois o dado)
     reg [5:0] head, tail;
 
-    //Controle da Head
+    // Controle do head: committed = instruções que saem neste ciclo
+    // (também lido pelo tb_desempenho)
     wire [5:0] committed;
     wire [5:0] head2 = head + 1;
     wire [5:0] head3 = head + 2;
 
-    //Controle da Tail
+    // Controle do tail: dispatched = instruções alocadas neste ciclo
     wire [5:0] dispatched;
     wire [5:0] tail2 = tail + 1;
     wire [5:0] tail3 = tail + 2;
 
-    //Flags de commit pra cada instrução das três possíveis
+    // Commit em ordem: a 2ª e a 3ª só saem se as anteriores saem
     wire c1 = ready[head[4:0]];
     wire c2 = ready[head2[4:0]] & c1;
     wire c3 = ready[head3[4:0]] & c2;
 
-    //Expõe os dados de cada instrução se for commitada; Senão, expõe apenas 0
+    // Expõe os campos de cada instrução que sai; senão, 0
     assign {cdst1, crid1, cr1} = c1 ? {dst[head[4:0]],  rd[head[4:0]],  result[head[4:0]]}  : 40'b0;
     assign {cdst2, crid2, cr2} = c2 ? {dst[head2[4:0]], rd[head2[4:0]], result[head2[4:0]]} : 40'b0;
     assign {cdst3, crid3, cr3} = c3 ? {dst[head3[4:0]], rd[head3[4:0]], result[head3[4:0]]} : 40'b0;
 
-    //Cálculo de quantas instruções foram adicionadas ou commitadas
+    // Quantas instruções foram alocadas e quantas saem
     assign dispatched = v[0] + v[1] + v[2];
     assign committed  = c1 + c2 + c3;
 
-    //Exposição para Load Buffer
+    // Endereço do Load em execução, para o Load Buffer
     assign lready = addr_ready[lrid];
     assign laddr  = result[lrid];
 
-    //Sinal de parada caso não haja 3 ou mais espaços no buffer
+    // ROB quase cheio: menos de 3 posições livres (até 3 alocações por ciclo)
     assign stop = ((tail - head) > 6'd29);
 
-    //Expõe o Tail para acomodar as novas posições
+    // Tail: rob_id da próxima alocação
     assign rob_tail = tail[4:0];
 
-    //Recuperação
+    // Recuperação: o flush só vale se B ainda está no ROB
     assign rob_head = head[4:0];
 
     wire [5:0] ocupadas = tail - head;
@@ -148,6 +149,8 @@ module rob(
     wire [4:0] dist_r2 = rid2   - head[4:0];
     wire [4:0] dist_r3 = rid3   - head[4:0];
     wire [4:0] dist_lb = lb_rid - head[4:0];
+    // Um resultado só é aceito se a sua posição está ocupada: resultados de
+    // instruções já descartadas são ignorados
     wire aceita1  = ({1'b0, dist_r1} < ocupadas);
     wire aceita2  = ({1'b0, dist_r2} < ocupadas);
     wire aceita3  = ({1'b0, dist_r3} < ocupadas);
@@ -155,7 +158,8 @@ module rob(
 
     // Consulta de operandos: 6 buscas (3 instruções x 2 operandos).
     // O laço vai do head para frente; a última correspondência é o produtor
-    // mais recente. Store não escreve registrador (e desvios chegam com rd = 0).
+    // mais recente. Store não escreve registrador; desvios condicionais chegam
+    // com rd = 0. JAL e JALR são produtores normais (rd = pc + 4).
     reg [4:0]  c_rid [0:5];
     reg [4:0]  c_rs  [0:5];
     reg [31:0] c_vb  [0:5];
@@ -269,8 +273,8 @@ module rob(
             if(c2) begin addr_ready[head2[4:0]] <= 1'b0; ready[head2[4:0]] <= 1'b0; end
             if(c3) begin addr_ready[head3[4:0]] <= 1'b0; ready[head3[4:0]] <= 1'b0; end
 
-            //Limpeza das entradas mais novas que B.
-            //Fica por último para vencer os wb do mesmo ciclo (vale a última atribuição).
+            // Limpeza das entradas mais novas que B.
+            // Fica por último para vencer os wb do mesmo ciclo (vale a última atribuição).
             if (flush_ok) begin
                 for (i = 0; i < 32; i = i + 1) begin
                     dist_i = i[4:0] - head[4:0];

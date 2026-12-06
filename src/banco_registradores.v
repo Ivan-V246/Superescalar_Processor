@@ -4,24 +4,26 @@
 // Banco arquitetural RV32I: 32 registradores de 32 bits, com seis leituras e
 // três escritas por ciclo.
 //
-//   - Leitura (combinacional, sem bypass): duas portas (rs1, rs2) para cada um
-//     dos três caminhos. x0 sempre lê 0, inclusive antes do primeiro reset.
+//   - Leitura combinacional: duas portas (rs1, rs2) para cada uma
+//     das 3 instruções da janela do despacho. Os valores vão ao ROB (vb), que
+//     decide entre o banco e o resultado do produtor. x0 sempre lê 0, inclusive
+//     antes do primeiro reset.
 //   - Escrita (na borda do clock): até três commits do ROB por ciclo, em ordem
 //     de programa. Escritas em x0 são ignoradas. Se dois commits do mesmo
 //     ciclo escrevem o mesmo registrador, vale o mais novo (3 > 2 > 1).
 //
 // Sem bypass: depois da borda, as leituras já mostram o valor novo, mas quem
 // captura na mesma borda ainda recebe o anterior. O valor de uma instrução
-// ainda não commitada vem do ROB (consulta de operandos), não do banco. (IVAN FEATURE)
+// ainda não commitada vem do ROB (consulta de operandos), não do banco.
 //==============================================================================
 
 module banco_registradores (
     input wire clk, rst,
 
-    //---- Leitura: despacho envia os números, o ROB recebe os valores ---- (IVAN FEATURE)
-    input  wire [4:0]  rs1_1, rs2_1,               // Caminho 1 (comum)
-    input  wire [4:0]  rs1_2, rs2_2,               // Caminho 2 (comum)
-    input  wire [4:0]  rs1_3, rs2_3,               // Caminho 3 (desvio)
+    //---- Leitura: o despacho envia os números (qrs), o ROB recebe os valores (vb) ----
+    input  wire [4:0]  rs1_1, rs2_1,               // Slot 1 da janela (a mais antiga)
+    input  wire [4:0]  rs1_2, rs2_2,               // Slot 2 da janela
+    input  wire [4:0]  rs1_3, rs2_3,               // Slot 3 da janela
     output wire [31:0] valor_rs1_1, valor_rs2_1,
     output wire [31:0] valor_rs1_2, valor_rs2_2,
     output wire [31:0] valor_rs1_3, valor_rs2_3,
