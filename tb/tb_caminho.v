@@ -1,8 +1,21 @@
+//==============================================================================
+// Testbench do caminho comum (caminhos 1 e 2)
+//
+// Envia uma instrução por vez (testa) e confere wb, rid e o resultado r no
+// ciclo seguinte.
+//
+// Grupos:
+//   - reset: ready = 1 e nada sai
+//   - tipo R e tipo I (ULA), incluindo deslocamento com rs2 > 31
+//   - LUI e AUIPC (AUIPC usa o pc enviado)
+//   - Load e Store: r é o endereço rs1 + imm
+//   - sem envio: valido = 0 não gera wb
+//   - envios seguidos: um por ciclo, cada resultado no ciclo seguinte
+//   - reset junto com envio: o reset vence
+//
+// Desvios (JAL, JALR, condicionais) são testados no tb_caminho_desvio.
+//==============================================================================
 module tb_caminho();
-
-//IVAN FEATURE: O caminho comum não resolve mais desvios (são do caminho_desvio).
-//As portas previu, alvo_previsto, resolvido, tomado, alvo e errou saíram, e os
-//testes de JAL, JALR, condicionais e previsão estão no tb_caminho_desvio.
 
 reg clk, rst;
 
@@ -75,7 +88,8 @@ initial begin
     if (ready !== 1'b1 || r !== 32'd0) begin
         erros = erros + 1;
         $display("  [FALHA] ready=%b r=%h", ready, r);
-    end
+    end else
+        $display("  [OK]    reset: ready=1 r=0");
     testa_vazio("apos reset");
 
     // x3 = x1 op x2
@@ -163,7 +177,8 @@ initial begin
     end else
         $display("  [OK]    reset: r=0 rid=0");
 
-    $display("--- Erros: %0d ---", erros);
+    if (erros == 0) $display("\nTODOS OS TESTES PASSARAM");
+    else            $display("\n%0d ERRO(S)", erros);
     $finish;
 end
 

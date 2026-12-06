@@ -1,6 +1,23 @@
 `timescale 1ns/1ps
 
-//IVAN FEATURE: Testbench do BTB
+//==============================================================================
+// Testbench do BTB
+//
+// Atualiza a tabela como o caminho de desvio faria (atualiza) e confere a
+// previsão de cada slot (checa) e o contador de 2 bits (checa_estado).
+//
+// Testes:
+//   1. após o reset nada é previsto
+//   2. desvio novo que pula já é previsto (nasce em 01, vai a 10), nos 3 slots
+//   3. todas as transições do contador, com saturação em 00 e 11
+//   4. desvio novo que não pula não ocupa posição
+//   5. alvo trocado quando o desvio pula para outro lugar (ex.: JALR);
+//      não pular mantém o alvo
+//   6. mesma posição com tag diferente: o que pula toma a posição, o que não
+//      pula não expulsa
+//   7. consulta no ciclo da atualização ainda vê o valor antigo
+//   8. reset limpa a tabela
+//==============================================================================
 module tb_btb;
     reg clk = 0;
     reg rst = 1;
@@ -25,7 +42,7 @@ module tb_btb;
         .upd_valid(upd_valid), .upd_pc(upd_pc), .upd_tomado(upd_tomado), .upd_alvo(upd_alvo)
     );
 
-    //Um desvio resolvido pelo caminho
+    // Um desvio resolvido pelo caminho de desvio (um ciclo de upd_valid)
     task atualiza;
         input [9:0] pc;
         input       tomado;
@@ -37,7 +54,7 @@ module tb_btb;
         end
     endtask
 
-    //Consulta de um slot
+    // Confere previu e alvo de um slot (o alvo só importa se previu)
     task checa;
         input [9:0] pc;
         input integer slot;
@@ -63,7 +80,7 @@ module tb_btb;
         end
     endtask
 
-    //Estado do contador de uma posição
+    // Confere o contador de 2 bits da posição do PC
     task checa_estado;
         input [9:0] pc;
         input [1:0] esperado;
@@ -114,7 +131,7 @@ module tb_btb;
         // ── Teste 4: desvio novo que não pula não é alocado ──
         $display("\n=== TESTE 4: desvio novo que nao pula ===");
         atualiza(10'd12, 0, 10'd0);
-        if (dut.valido[3] !== 1'b0) begin
+        if (dut.valido[3] !== 1'b0) begin   // PC 12 -> índice 3
             $display("FALHOU (desvio que nao pula nao ocupa posicao): valido=%b", dut.valido[3]);
             erros = erros + 1;
         end else

@@ -1,7 +1,33 @@
 `timescale 1ns/1ps
+
+//==============================================================================
+// Testbench do Banco de Registradores
+//
+// Um modelo de referência (model) acompanha cada escrita, com a mesma prioridade
+// do banco (porta 3 > 2 > 1, x0 sempre 0). Depois de cada passo, as seis portas
+// de leitura são conferidas contra o modelo, e a auditoria completa lê os 32
+// registradores em todas as portas.
+//
+// Casos:
+//   0. x0 vale 0 antes do primeiro reset
+//   1. três escritas e seis leituras no mesmo ciclo; o valor novo só aparece
+//      depois da borda
+//   2. as oito combinações de we, com as três portas no mesmo registrador
+//   3. colisão parcial: duas portas no mesmo registrador, uma em outro
+//   4. escritas em x0 são ignoradas
+//   5. o reset síncrono vence três escritas no mesmo ciclo
+//   6. 200 ciclos aleatórios
+//
+// O primeiro erro encerra a simulação ($fatal) com a leitura que falhou.
+//==============================================================================
 module tb_banco_registradores;
     reg clk = 0;
     reg rst = 0;
+    // Barramentos agrupados por porta:
+    //   leitura: read_addresses[5k +: 5] e read_values[32k +: 32],
+    //            k = 0..5 -> rs1_1, rs2_1, rs1_2, rs2_2, rs1_3, rs2_3
+    //   escrita: write_addresses[5k +: 5] e write_values[32k +: 32],
+    //            k = 0..2 -> porta 1, 2, 3 (we[k])
     reg [29:0] read_addresses = 0;
     wire [191:0] read_values;
     reg [2:0] we = 0;
@@ -39,6 +65,8 @@ module tb_banco_registradores;
                 model[r] = write_values[31:0];
         end
     end
+
+    // Confere as 6 portas de leitura contra o modelo.
     task check_reads;
         integer port_number, address;
         begin
@@ -51,10 +79,11 @@ module tb_banco_registradores;
             end
         end
     endtask
+
+    // Auditoria: cada um dos 32 registradores é lido nas seis portas, sem clock.
     task check_all_registers;
         integer address;
         begin
-            // Cada registrador e testado em todas as seis portas, sem clock.
             for (address = 0; address < 32; address = address + 1) begin
                 read_addresses = {6{address[4:0]}};
                 #0.01;
@@ -62,9 +91,13 @@ module tb_banco_registradores;
             end
         end
     endtask
+
+    // Espera a borda de subida (para conferir logo depois dela).
     task tick;
         begin @(posedge clk); #1; end
     endtask
+
+    // Espera a borda de descida (para mudar as entradas longe da borda de subida).
     task drive;
         begin @(negedge clk); #1; end
     endtask
@@ -73,6 +106,7 @@ module tb_banco_registradores;
     initial begin
         seed = 32'h12345678;
         #1;
+        $display("0: x0 constante antes do reset");
         if (read_values !== 192'd0) $fatal(1, "x0 nao e constante antes do reset");
         rst = 1; tick;
         check_all_registers;
@@ -133,7 +167,7 @@ module tb_banco_registradores;
             #1; check_reads;
             tick; check_reads; check_all_registers;
         end
-        $display("PASS banco: %0d leituras verificadas", checks);
+        $display("TODOS OS TESTES PASSARAM (%0d leituras verificadas)", checks);
         $finish;
     end
 endmodule

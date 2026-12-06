@@ -1,4 +1,32 @@
-module rob_tb();
+//==============================================================================
+// Testbench do ROB
+//
+// O despacho (despacha), os caminhos (writeback), o Load Buffer (lrid,
+// lb_done, lb_dado) e o banco (vb*) são simulados aqui. dst: 000 banco,
+// 010 Load, 100 Store.
+//
+// Testes:
+//    1-3. alocação de 3, 2 e 1 instruções (rob_tail)
+//    4.   três prontas commitam juntas, em ordem, com o resultado
+//    5.   pronta fora de ordem espera a mais antiga; depois as duas commitam
+//    6.   Load: o wb traz o endereço (para o Load Buffer), o commit espera o
+//         lb_done e sai com o dado
+//    7.   reset esvazia o ROB
+//    8-9. stop com 30 ocupadas; com stop nada é alocado
+//    10.  depois dos commits o stop cai e a alocação volta
+//    11.  recuperação: tail volta para B+1, mais novas limpas, alocação do
+//         ciclo ignorada, resultados atrasados ignorados, flush de desvio
+//         descartado ignorado
+//    12.  wb no mesmo ciclo do flush
+//    13.  flush com volta do head (31 -> 0)
+//    14.  commit e flush no mesmo ciclo
+//    15.  consulta de operandos: produtor mais recente, rs = 0, banco, Store
+//         não produz, Load só com o dado, commit
+//    16.  bypass do wb na consulta (portas 1 a 3; Load não)
+//
+// Para gerar formas de onda: vvp ... +vcd (grava rob.vcd).
+//==============================================================================
+module tb_rob();
 
 reg clk, rst;
 
@@ -32,7 +60,7 @@ reg  [31:0] vb1_1, vb1_2, vb1_3, vb2_1, vb2_2, vb2_3;
 wire        espera1_1, espera1_2, espera1_3, espera2_1, espera2_2, espera2_3;
 wire [31:0] op1_1, op1_2, op1_3, op2_1, op2_2, op2_3;
 
-//IVAN FEATURE: recuperação
+// Recuperação
 reg         flush;
 reg  [4:0]  flush_rob_id;
 wire        flush_ok;
@@ -63,7 +91,6 @@ rob U_rob (
     .op2_1(op2_1), .op2_2(op2_2), .op2_3(op2_3),
     .stop(stop),
     .rob_tail(rob_tail),
-    //IVAN FEATURE
     .flush(flush), .flush_rob_id(flush_rob_id), .flush_ok(flush_ok)
 );
 
@@ -127,7 +154,6 @@ task mostra_estado;
     end
 endtask
 
-//IVAN FEATURE
 task checa;
     input cond;
     input [8*48-1:0] nome;
@@ -144,8 +170,10 @@ endtask
 // ─── Testes ──────────────────────────────────────────────
 
 initial begin
-    $dumpfile("rob.vcd");
-    $dumpvars(0, rob_tb);
+    if ($test$plusargs("vcd")) begin
+        $dumpfile("rob.vcd");
+        $dumpvars(0, tb_rob);
+    end
 
     clk = 0; rst = 1;
     v = 3'b0;
@@ -156,7 +184,7 @@ initial begin
     {r1,r2,r3}       = 96'b0;
     lb_done = 0; lb_rid = 5'b0; lb_dado = 32'b0;
     lrid_dummy = 5'b0;
-    flush = 0; flush_rob_id = 5'd0;  //IVAN FEATURE
+    flush = 0; flush_rob_id = 5'd0;
     {qrid1, qrid2, qrid3} = 15'b0;
     {qrs1_1, qrs1_2, qrs1_3, qrs2_1, qrs2_2, qrs2_3} = 30'b0;
     vb1_1 = 32'd1001; vb2_1 = 32'd1002; vb1_2 = 32'd1003;
@@ -164,32 +192,41 @@ initial begin
     @(posedge clk); #1;
     rst = 0;
 
-    // dst: 001=banco, 010=load, 011=banco+pc, 100=store, 000=nada
+    // dst: 000 banco, 010 Load, 100 Store
 
     $display("\n=== TESTE 1: Despacha 3 instrucoes ===");
-    despacha(3'b111, 3'b001,3'b001,3'b000, 5'd1,5'd2,5'd3);
+    despacha(3'b111, 3'b000,3'b000,3'b000, 5'd1,5'd2,5'd3);
     mostra_estado;
+    checa(rob_tail === 5'd3, "3 alocadas: rob_tail = 3");
 
     $display("\n=== TESTE 2: Despacha 2 instrucoes ===");
-    despacha(3'b011, 3'b001,3'b000,3'b000, 5'd4,5'd5,5'd0);
+    despacha(3'b011, 3'b000,3'b000,3'b000, 5'd4,5'd5,5'd0);
     mostra_estado;
+    checa(rob_tail === 5'd5, "2 alocadas: rob_tail = 5");
 
     $display("\n=== TESTE 3: Despacha 1 instrucao (Load) ===");
     despacha(3'b001, 3'b010,3'b000,3'b000, 5'd0,5'd0,5'd0);
     mostra_estado;
+    checa(rob_tail === 5'd6, "1 alocada: rob_tail = 6");
 
     $display("\n=== TESTE 4: Writeback em ordem (rob 0,1,2) ===");
     writeback(3'b111, 5'd0,5'd1,5'd2, 32'd100,32'd200,32'd300);
     #2; mostra_estado;
+    checa(U_rob.committed === 6'd3 && cr1 === 32'd100 && cr2 === 32'd200 && cr3 === 32'd300,
+          "rob 0, 1 e 2 commitam juntos, em ordem");
+    checa(crid1 === 5'd1 && crid2 === 5'd2 && crid3 === 5'd3, "commit com o rd de cada um");
 
     $display("\n=== TESTE 5: Writeback fora de ordem ===");
     $display("  Escreve rob 4 antes do rob 3 — head nao deve avancar");
     writeback(3'b001, 5'd4,5'd0,5'd0, 32'd400,32'd0,32'd0);
     #2; mostra_estado;
+    checa(U_rob.head === 6'd3 && U_rob.committed === 6'd0, "rob 4 pronto espera o rob 3");
 
     $display("\n  Agora escreve rob 3 — head deve avancar 2");
     writeback(3'b001, 5'd3,5'd0,5'd0, 32'd300,32'd0,32'd0);
     #2; mostra_estado;
+    checa(U_rob.committed === 6'd2 && cr1 === 32'd300 && cr2 === 32'd400,
+          "rob 3 e 4 commitam, nessa ordem");
 
     $display("\n=== TESTE 6: Writeback Load — seta addr_ready, nao ready ===");
     writeback(3'b001, 5'd5,5'd0,5'd0, 32'd999,32'd0,32'd0);
@@ -209,38 +246,43 @@ initial begin
     @(posedge clk); #1;
     rst = 0;
     mostra_estado;
+    checa(U_rob.head === 6'd0 && U_rob.tail === 6'd0 && stop === 1'b0, "reset esvazia o ROB");
 
     $display("\n=== TESTE 8: Enchendo buffer ate stop ===");
     repeat(10) begin
-        despacha_safe(3'b111, 3'b001,3'b001,3'b001, 5'd0,5'd0,5'd0);
+        despacha_safe(3'b111, 3'b000,3'b000,3'b000, 5'd0,5'd0,5'd0);
         $display("  tail=%0d head=%0d ocupacao=%0d stop=%b",
             U_rob.tail, U_rob.head,
             U_rob.tail - U_rob.head, stop);
     end
+    checa(U_rob.tail === 6'd30 && stop === 1'b1, "30 ocupadas: stop");
 
     $display("\n=== TESTE 9: Tenta despachar com buffer cheio ===");
     repeat(3) begin
-        despacha_safe(3'b111, 3'b001,3'b010,3'b100, 5'd10,5'd11,5'd12);
+        despacha_safe(3'b111, 3'b000,3'b010,3'b100, 5'd10,5'd11,5'd12);
         $display("  tail=%0d head=%0d ocupacao=%0d stop=%b",
             U_rob.tail, U_rob.head,
             U_rob.tail - U_rob.head, stop);
     end
+    checa(U_rob.tail === 6'd30 && stop === 1'b1, "com stop nada e alocado");
 
     $display("\n=== TESTE 10: Commit de 6, depois despacha 6 ===");
     writeback(3'b111, 5'd0,5'd1,5'd2, 32'd1,32'd2,32'd3);
     #2; mostra_estado;
     writeback(3'b111, 5'd3,5'd4,5'd5, 32'd4,32'd5,32'd6);
     #2; mostra_estado;
+    checa(stop === 1'b0, "depois de 3 commits, stop cai");
 
     $display("\n  Stop sumiu, despachando 6 novas com ponteiros diferentes...");
     repeat(2) begin
-        despacha_safe(3'b111, 3'b001,3'b010,3'b100, 5'd10,5'd11,5'd12);
+        despacha_safe(3'b111, 3'b000,3'b010,3'b100, 5'd10,5'd11,5'd12);
         $display("  tail=%0d head=%0d ocupacao=%0d stop=%b",
             U_rob.tail, U_rob.head,
             U_rob.tail - U_rob.head, stop);
     end
+    checa(U_rob.head === 6'd6 && U_rob.tail === 6'd36, "6 commitadas e 6 alocadas (head 6, tail 36)");
 
-    //IVAN FEATURE: testes verificados da recuperação
+    // Testes da recuperação
     $display("\n=== TESTE 11: Recuperacao (flush) ===");
     rst = 1; @(posedge clk); #1; rst = 0;
     despacha(3'b111, 3'b000,3'b000,3'b000, 5'd1,5'd2,5'd3);   // rob 0,1,2 (2 = desvio B)
@@ -309,7 +351,7 @@ initial begin
     checa((U_rob.tail - U_rob.head) === 6'd4,
           "entradas antes de B e B mantidas (28..31)");
 
-    //IVAN FEATURE: Commit e flush no mesmo ciclo
+    // Commit e flush no mesmo ciclo
     // rob 0..5; 0, 1 e 2 prontos fazem commit no ciclo em que B = 3 erra
     $display("\n=== TESTE 14: commit e flush no mesmo ciclo ===");
     rst = 1; @(posedge clk); #1; rst = 0;
@@ -398,10 +440,9 @@ initial begin
     qrid1 = 5'd0; qrs1_1 = 5'd0; qrs2_1 = 5'd0;
 
     if (erros == 0)
-        $display("\nTESTES VERIFICADOS PASSARAM");
+        $display("\nTODOS OS TESTES PASSARAM");
     else
         $display("\n%0d ERRO(S)", erros);
-    $display("\nFim dos testes.");
     #20;
     $finish;
 end

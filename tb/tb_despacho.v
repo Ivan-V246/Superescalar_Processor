@@ -1,9 +1,27 @@
 `timescale 1ns/1ps
 
-//Testbench do despacho fora de ordem.
-//O ROB é simulado aqui: o rob_tail avança com as alocações e a consulta de operandos
-//responde pelo vetor "pronto" (por rob_id), controlado por cada teste.
-//IVAN FEATURE: consulta ao ROB no lugar da unidade de hazard
+//==============================================================================
+// Testbench do despacho fora de ordem
+//
+// O ROB é simulado aqui: o rob_tail avança com as alocações e volta no
+// descarte, e a consulta de operandos responde pelos vetores pronto (os dois
+// operandos) e pronto2 (só o rs2), indexados por rob_id. O valor devolvido
+// identifica o rob_id e o operando (0x100 + rob_id no rs1, 0x200 + rob_id no rs2).
+// Caminhos sempre livres (path*_ready = 1).
+//
+// Testes:
+//    1. alocação na entrada, consulta ao ROB e envio de ADD, LW e BEQ
+//    2. ULA passa na frente da mais antiga que espera
+//    3. loads e stores em ordem entre si; dado do Store vai ao Store Buffer
+//    4. desvios em ordem entre si; ULA passa o desvio que espera
+//    5. parada (ECALL) segura as mais novas
+//    6. descarte remove só as mais novas que o desvio
+//    7. fila cheia (16 posições), mei_stop e esvaziamento em ordem
+//    8. bloqueio da entrada pelo Load Buffer cheio
+//    9. operando não usado vai com rs = 0 e não segura a instrução
+//   10. salto previsto pelo BTB corta o grupo e redireciona a busca; previu,
+//       alvo e pc do desvio chegam ao caminho 3
+//==============================================================================
 module tb_despacho;
     reg clk = 0, rst = 1;
     always #5 clk = ~clk;
@@ -23,14 +41,14 @@ module tb_despacho;
     wire [2:0]  v, dst1, dst2, dst3;
     wire [4:0]  rd1, rd2, rd3, rob_id1, rob_id2, rob_id3;
 
-    //Consulta de operandos
+    // Consulta de operandos
     wire [4:0]  qrid1, qrid2, qrid3, qrs1_1, qrs1_2, qrs1_3, qrs2_1, qrs2_2, qrs2_3;
     wire        espera1_1, espera1_2, espera1_3, espera2_1, espera2_2, espera2_3;
     wire [31:0] op1_1, op1_2, op1_3, op2_1, op2_2, op2_3;
     wire [31:0] p1d1, p1d2, p2d1, p2d2, p3d1, p3d2;
 
-    reg  [31:0] pronto  = 32'hFFFFFFFF;  //produtor dos dois operandos pronto, por rob_id
-    reg  [31:0] pronto2 = 32'hFFFFFFFF;  //só o produtor do rs2 pronto, por rob_id
+    reg  [31:0] pronto  = 32'hFFFFFFFF;  // produtor dos dois operandos pronto, por rob_id
+    reg  [31:0] pronto2 = 32'hFFFFFFFF;  // só o produtor do rs2 pronto, por rob_id
     reg         flush_ok = 0;
     reg  [4:0]  flush_rob_id = 0, rob_head = 0;
 
@@ -76,7 +94,7 @@ module tb_despacho;
         .path3_rs1_data(p3d1), .path3_rs2_data(p3d2)
     );
 
-    //Consulta simulada: rs = 0 nunca espera; o valor identifica o rob_id e o operando
+    // Consulta simulada: rs = 0 nunca espera; o valor identifica o rob_id e o operando
     assign espera1_1 = (qrs1_1 != 0) && !pronto[qrid1];
     assign espera1_2 = (qrs1_2 != 0) && !pronto[qrid2];
     assign espera1_3 = (qrs1_3 != 0) && !pronto[qrid3];
@@ -87,13 +105,13 @@ module tb_despacho;
     assign op1_2 = 32'h100 + qrid2;  assign op2_2 = 32'h200 + qrid2;
     assign op1_3 = 32'h100 + qrid3;  assign op2_3 = 32'h200 + qrid3;
 
-    //ROB simulado: o tail avança com as alocações e volta no descarte
+    // ROB simulado: o tail avança com as alocações e volta no descarte
     always @(posedge clk)
         if (rst) rob_tail <= 0;
         else if (flush_ok) rob_tail <= flush_rob_id + 5'd1;
         else rob_tail <= rob_tail + v[0] + v[1] + v[2];
 
-    //Instruções
+    // Instruções
     function [31:0] ADD(input [4:0] rd, rs1, rs2); ADD = {7'd0, rs2, rs1, 3'b000, rd, 7'b0110011}; endfunction
     function [31:0] SUB(input [4:0] rd, rs1, rs2); SUB = {7'b0100000, rs2, rs1, 3'b000, rd, 7'b0110011}; endfunction
     function [31:0] ADDI(input [4:0] rd, rs1, input [11:0] im); ADDI = {im, rs1, 3'b000, rd, 7'b0010011}; endfunction
@@ -101,7 +119,7 @@ module tb_despacho;
     function [31:0] SW(input [4:0] rs2, rs1); SW = {7'd0, rs2, rs1, 3'b010, 5'd0, 7'b0100011}; endfunction
     function [31:0] BEQ(input [4:0] rs1, rs2); BEQ = {1'b0, 6'd0, rs2, rs1, 3'b000, 4'b0100, 1'b0, 7'b1100011}; endfunction
     localparam [31:0] ECALL = 32'h00000073, NOP = 32'h00000013;
-    localparam [31:0] LE1 = {12'd0, 5'd1, 3'b000, 5'd0, 7'b0010011};   //ADDI x0, x1, 0
+    localparam [31:0] LE1 = {12'd0, 5'd1, 3'b000, 5'd0, 7'b0010011};   // ADDI x0, x1, 0
 
     integer erros = 0;
     task falha(input [8*60-1:0] msg);
@@ -116,7 +134,7 @@ module tb_despacho;
         end
     endtask
 
-    //Coloca um grupo na entrada; as instruções ficam na fila após a borda
+    // Coloca um grupo na entrada; as instruções ficam na fila após a borda
     task entra(input [2:0] val, input [31:0] i0, i1, i2);
         begin
             @(negedge clk);
@@ -132,7 +150,7 @@ module tb_despacho;
         $display("INICIO DOS TESTES DO DESPACHO");
         reinicia;
 
-        //1) Alocação na entrada
+        // 1) Alocação na entrada
         @(negedge clk);
         mei_valid = 3'b111; mei_instr0 = ADD(5'd3, 5'd1, 5'd2); mei_instr1 = LW(5'd4, 5'd3); mei_instr2 = BEQ(5'd4, 5'd5);
         #1;
@@ -140,23 +158,23 @@ module tb_despacho;
         if (dst1 !== 3'b000 || dst2 !== 3'b010 || rd1 !== 3 || rd2 !== 4 || rd3 !== 0) falha("alocacao: dst/rd");
         if (!pc_advance) falha("alocacao: pc_advance");
         @(posedge clk); #1; mei_valid = 0; #1;
-        //Consulta ao ROB: as 3 da janela, com o rs2 do LW zerado
+        // Consulta ao ROB: as 3 da janela, com o rs2 do LW zerado
         if (qrid1 !== 0 || qrid2 !== 1 || qrid3 !== 2) falha("consulta: qrid");
         if (qrs1_1 !== 1 || qrs2_1 !== 2 || qrs1_2 !== 3 || qrs2_2 !== 0 || qrs1_3 !== 4 || qrs2_3 !== 5)
             falha("consulta: qrs");
-        //Tudo pronto: ADD e LW nos caminhos 1 e 2, BEQ no 3
+        // Tudo pronto: ADD e LW nos caminhos 1 e 2, BEQ no 3
         if (!p1v || p1rob !== 0 || !p2v || p2rob !== 1 || !p3v || p3rob !== 2) falha("envio do trio");
         if (p1i !== ADD(5'd3, 5'd1, 5'd2) || p3i !== BEQ(5'd4, 5'd5)) falha("campos enviados");
-        //Valores dos operandos vindos do ROB, cada um no seu caminho
+        // Valores dos operandos vindos do ROB, cada um no seu caminho
         if (p1d1 !== 32'h100 || p1d2 !== 32'h200 || p2d1 !== 32'h101 || p3d1 !== 32'h102 || p3d2 !== 32'h202)
             falha("operandos do ROB nos caminhos");
         @(posedge clk); #1;
         if (ocupacao !== 0) falha("fila deveria esvaziar");
         $display("PASSOU: alocacao e envio de ADD, LW e BEQ");
 
-        //2) Fora de ordem: a mais antiga espera, as seguintes passam
+        // 2) Fora de ordem: a mais antiga espera, as seguintes passam
         reinicia;
-        pronto = ~32'd1;   //rob 0 nao pronto
+        pronto = ~32'd1;   // rob 0 não pronto
         entra(3'b111, ADD(5'd1, 5'd9, 5'd9), ADD(5'd2, 5'd8, 5'd8), ADDI(5'd3, 5'd0, 12'd5));
         if (!p1v || p1rob !== 1 || !p2v || p2rob !== 2) falha("ULA mais novas nao passaram na frente");
         @(posedge clk); #1;
@@ -168,9 +186,9 @@ module tb_despacho;
         if (ocupacao !== 0) falha("fila deveria esvaziar (buracos)");
         $display("PASSOU: instrucoes de ULA passam na frente");
 
-        //3) Memória em ordem entre si: o store nao passa o load que espera; a ULA passa
+        // 3) Memória em ordem entre si: o store não passa o load que espera; a ULA passa
         reinicia;
-        pronto = ~32'd1;   //o load (rob 0) espera
+        pronto = ~32'd1;   // o load (rob 0) espera
         entra(3'b111, LW(5'd1, 5'd9), SW(5'd2, 5'd8), ADDI(5'd3, 5'd0, 12'd1));
         if (!p1v || p1rob !== 2 || p2v) falha("so a ADDI deveria sair");
         @(posedge clk); #1;
@@ -180,9 +198,9 @@ module tb_despacho;
         @(posedge clk); #1;
         $display("PASSOU: loads e stores em ordem entre si");
 
-        //4) Desvios em ordem entre si; ULA passa o desvio que espera
+        // 4) Desvios em ordem entre si; ULA passa o desvio que espera
         reinicia;
-        pronto = ~32'd1;   //o primeiro BEQ (rob 0) espera
+        pronto = ~32'd1;   // o primeiro BEQ (rob 0) espera
         entra(3'b111, BEQ(5'd1, 5'd2), BEQ(5'd3, 5'd4), ADD(5'd5, 5'd6, 5'd7));
         if (p3v) falha("o segundo desvio passou o primeiro");
         if (!p1v || p1rob !== 2) falha("a ADD deveria passar os desvios");
@@ -194,7 +212,7 @@ module tb_despacho;
         @(posedge clk); #1;
         $display("PASSOU: desvios em ordem entre si");
 
-        //5) Parada: nada mais novo sai
+        // 5) Parada: nada mais novo sai
         reinicia;
         entra(3'b111, ADD(5'd1, 5'd2, 5'd3), ECALL, ADD(5'd4, 5'd2, 5'd3));
         if (!p1v || p1rob !== 0 || p2v) falha("so a ADD antes do ECALL sai");
@@ -206,13 +224,13 @@ module tb_despacho;
         if (dut.cnt_parado_fim < 3) falha("contador parado_fim");
         $display("PASSOU: parada segura as mais novas");
 
-        //6) Descarte: remove so as mais novas que o desvio, mesmo com envio fora de ordem
+        // 6) Descarte: remove só as mais novas que o desvio, mesmo com envio fora de ordem
         reinicia;
-        pronto = ~32'd5;   //rob 0 e 2 esperam; o BEQ (rob 1) sai antes
+        pronto = ~32'd5;   // rob 0 e 2 esperam; o BEQ (rob 1) sai antes
         entra(3'b111, ADD(5'd1, 5'd9, 5'd9), BEQ(5'd1, 5'd2), ADD(5'd3, 5'd9, 5'd9));
         if (!p3v || p3rob !== 1 || p1v) falha("o BEQ deveria sair sozinho");
         @(posedge clk); #1;
-        //O BEQ errou: chega o descarte, com um grupo novo na entrada
+        // O BEQ errou: chega o descarte, com um grupo novo na entrada
         @(negedge clk);
         flush_ok = 1; flush_rob_id = 1; rob_head = 0; pronto = 32'hFFFFFFFF;
         mei_valid = 3'b111; mei_instr0 = NOP; mei_instr1 = NOP; mei_instr2 = NOP;
@@ -227,8 +245,8 @@ module tb_despacho;
         if (ocupacao !== 0) falha("fila deveria esvaziar apos o descarte");
         $display("PASSOU: descarte remove so as mais novas que o desvio");
 
-        //7) Fila cheia (16 posições) e esvaziamento em ordem
-        //Usa ADDI x0, x1, 0: lê x1, então espera enquanto o vetor pronto for 0 (o NOP não espera)
+        // 7) Fila cheia (16 posições) e esvaziamento em ordem
+        // Usa ADDI x0, x1, 0: lê x1, então espera enquanto o vetor pronto for 0 (o NOP não espera)
         reinicia;
         pronto = 32'd0;
         for (k = 0; k < 4; k = k + 1) entra(3'b111, LE1, LE1, LE1);
@@ -247,7 +265,7 @@ module tb_despacho;
         if (ocupacao !== 0) falha("fila cheia deveria esvaziar");
         $display("PASSOU: fila cheia (16 posicoes)");
 
-        //8) Bloqueio de entrada pelo load buffer
+        // 8) Bloqueio de entrada pelo load buffer
         reinicia;
         @(negedge clk);
         load_buffer_stop = 1; mei_valid = 3'b001; mei_instr0 = LW(5'd1, 5'd2); #1;
@@ -257,12 +275,11 @@ module tb_despacho;
         load_buffer_stop = 0; mei_valid = 0;
         $display("PASSOU: bloqueio de entrada e contador");
 
-
-        //9) Operando nao usado vai com rs = 0 e nao segura a instrucao
+        // 9) Operando não usado vai com rs = 0 e não segura a instrução
         //   Só o produtor do rs2 de cada uma espera: a ADD (usa rs2) fica, a ADDI
         //   (bits [24:20] = imediato 5) e o LW saem
         reinicia;
-        pronto2 = ~32'd7;   //rob 0, 1 e 2: rs2 em espera
+        pronto2 = ~32'd7;   // rob 0, 1 e 2: rs2 em espera
         entra(3'b111, ADD(5'd1, 5'd2, 5'd3), ADDI(5'd4, 5'd6, 12'd5), LW(5'd7, 5'd8));
         if (qrs2_2 !== 0 || qrs2_3 !== 0) falha("rs2 nao usado deveria ir com 0");
         if (qrs1_2 !== 6 || qrs1_3 !== 8) falha("rs1 da ADDI e do LW");
@@ -275,18 +292,21 @@ module tb_despacho;
         @(posedge clk); #1;
         $display("PASSOU: operando nao usado nao segura a instrucao");
 
-        //10) Salto previsto pelo BTB: o grupo é cortado depois dele e a busca é redirecionada
+        // 10) Salto previsto pelo BTB: o grupo é cortado depois dele e a busca é redirecionada
         reinicia;
         @(negedge clk);
         mei_valid = 3'b111; mei_instr0 = NOP; mei_instr1 = BEQ(5'd1, 5'd2); mei_instr2 = NOP;
         mei_previu1 = 1; mei_alvo1 = 10'd200;
-        stop = 1; #1;   //ROB cheio: o grupo não entra, então a busca não é redirecionada
+        stop = 1; #1;   // ROB cheio: o grupo não entra, então a busca não é redirecionada
         if (pc_advance || redir_busca) falha("BTB: redir_busca com o grupo recusado");
         stop = 0; #1;
         if (v !== 3'b011 || !pc_advance) falha("BTB: so as 2 primeiras deveriam entrar");
         if (!redir_busca || alvo_busca !== 10'd200) falha("BTB: redirecionamento da busca");
         @(posedge clk); #1; mei_valid = 0; mei_previu1 = 0; #1;
         if (redir_busca) falha("BTB: redir_busca sem grupo aceito");
+        // O BEQ sai pelo caminho 3 com a previsão e o pc que entraram com ele
+        if (!p3v || p3rob !== 1 || !p3prev || p3alvo !== 10'd200 || p3pc !== 10'd104)
+            falha("BTB: previu/alvo/pc do desvio no caminho 3");
         $display("PASSOU: salto previsto corta o grupo e redireciona a busca");
 
         if (erros == 0) $display("TODOS OS TESTES PASSARAM");

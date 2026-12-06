@@ -1,11 +1,21 @@
 `timescale 1ns/1ps
 
-// Testbench do processador completo com o programa_02 (ordem entre loads e stores).
-// Alem dos resultados finais, um monitor independente da implementacao acompanha
-// cada Store do despacho ate a escrita e acusa:
-//   - Load acessando a memoria com Store mais antigo de endereco igual ou desconhecido
+//==============================================================================
+// Testbench do processador completo com o programa_02 (ordem entre loads e stores)
+//
+// Roda o programa por CICLOS ciclos e confere os registradores e a memória no
+// fim. Além disso, um monitor independente da implementação acompanha cada
+// Store do despacho até a escrita e acusa:
+//   - Load acessando a memória com Store mais antigo de endereço igual ou
+//     desconhecido
 //   - forwarding indevido ou com dado diferente do Store mais novo que coincide
-//   - escrita na memoria fora de ordem ou com endereco/dado errado
+//   - escrita na memória fora de ordem ou com endereço/dado errado
+//
+// Rodar de dentro de tb/: o programa (ARQUIVO) é lido por caminho relativo.
+// LIMITAÇÃO: o monitor não trata descarte (flush). O programa_02 não tem
+// desvios; um programa com desvio que erra e Stores descartados geraria erros
+// falsos no monitor.
+//==============================================================================
 module tb_processador;
     parameter ARQUIVO = "programa_02";
     parameter CICLOS  = 200;
@@ -25,7 +35,7 @@ module tb_processador;
     reg [31:0] st_addr [0:255];
     reg [31:0] st_dado [0:255];
     reg        st_ok   [0:255];   // endereco ja calculado pelo caminho
-    reg        st_dok  [0:255];   //IVAN FEATURE: dado ja recebido no envio
+    reg        st_dok  [0:255];   // dado ja recebido no envio
     integer st_ini = 0, st_fim = 0, st_cptr = 0;
     integer n_wb, idade_load, idade_store;
     integer n_fwd = 0;            // Loads resolvidos por forwarding
@@ -69,7 +79,7 @@ module tb_processador;
                         if (!st_ok[k]) begin
                             fwd_ok = 1'b0;
                         end else if (st_addr[k] == dut.laddr) begin
-                            //IVAN FEATURE: sem dado ainda, o Load deveria esperar
+                            // sem dado ainda, o Load deveria esperar
                             fwd_ok = st_dok[k]; fwd_dado = st_dado[k];
                         end
                     end
@@ -107,22 +117,22 @@ module tb_processador;
                 if (dut.wb1 && dut.rid1 == st_rob[k]) begin st_addr[k] = dut.r1; st_ok[k] = 1'b1; end
                 if (dut.wb2 && dut.rid2 == st_rob[k]) begin st_addr[k] = dut.r2; st_ok[k] = 1'b1; end
 
-                //IVAN FEATURE: Dado do Store chega no envio
+                // Dado do Store, que chega no envio
                 if (dut.disp_st1_valid && dut.disp_st1_rob_id == st_rob[k]) begin st_dado[k] = dut.disp_st1_dado; st_dok[k] = 1'b1; end
                 if (dut.disp_st2_valid && dut.disp_st2_rob_id == st_rob[k]) begin st_dado[k] = dut.disp_st2_dado; st_dok[k] = 1'b1; end
             end
 
             // Despacho, na ordem dos slots
             if (dut.disp_v[0] && dut.disp_dst1 == 3'b100) begin
-                st_rob[st_fim] = dut.rob_id1; st_dado[st_fim] = 32'bx; st_ok[st_fim] = 1'b0; st_dok[st_fim] = 1'b0;  //IVAN FEATURE: dado vem depois
+                st_rob[st_fim] = dut.rob_id1; st_dado[st_fim] = 32'bx; st_ok[st_fim] = 1'b0; st_dok[st_fim] = 1'b0;  // dado vem no envio
                 st_fim = st_fim + 1;
             end
             if (dut.disp_v[1] && dut.disp_dst2 == 3'b100) begin
-                st_rob[st_fim] = dut.rob_id2; st_dado[st_fim] = 32'bx; st_ok[st_fim] = 1'b0; st_dok[st_fim] = 1'b0;  //IVAN FEATURE: dado vem depois
+                st_rob[st_fim] = dut.rob_id2; st_dado[st_fim] = 32'bx; st_ok[st_fim] = 1'b0; st_dok[st_fim] = 1'b0;  // dado vem no envio
                 st_fim = st_fim + 1;
             end
             if (dut.disp_v[2] && dut.disp_dst3 == 3'b100) begin
-                st_rob[st_fim] = dut.rob_id3; st_dado[st_fim] = 32'bx; st_ok[st_fim] = 1'b0; st_dok[st_fim] = 1'b0;  //IVAN FEATURE: dado vem depois
+                st_rob[st_fim] = dut.rob_id3; st_dado[st_fim] = 32'bx; st_ok[st_fim] = 1'b0; st_dok[st_fim] = 1'b0;  // dado vem no envio
                 st_fim = st_fim + 1;
             end
         end
@@ -161,6 +171,8 @@ module tb_processador;
 
     initial begin
         $readmemh(ARQUIVO, dut.mei.memoria);
+        if (dut.mei.memoria[0] === 32'bx)
+            $fatal(1, "%0s nao encontrado (rode de dentro de tb/)", ARQUIVO);
         for (i = 0; i < 2048; i = i + 1)
             dut.med.memoria[i] = i[7:0];
 
@@ -190,6 +202,8 @@ module tb_processador;
         if (st_ini != st_fim) begin
             $display("FALHOU: %0d Store(s) nao escrito(s) na memoria", st_fim - st_ini);
             erros = erros + 1;
+        end else begin
+            $display("PASSOU: todos os %0d Stores escritos na memoria", st_fim);
         end
 
         if (erros == 0)

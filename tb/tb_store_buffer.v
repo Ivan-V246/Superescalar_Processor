@@ -1,11 +1,38 @@
-module store_buffer_tb();
+//==============================================================================
+// Testbench do Store Buffer
+//
+// O despacho (despacha, que aloca e depois envia o dado de cada Store), os
+// caminhos 1 e 2 (resolve, com os endereços) e o ROB (commita) são simulados
+// aqui. Um monitor confere cada escrita na memória, em ordem, contra a lista
+// de escritas esperadas (espera_escrita). consulta faz a pergunta de um Load
+// e confere a resposta: MEM, ESPERA ou FWD (com o dado).
+//
+// Testes:
+//   1.  1 Store só escreve depois do commit
+//   2.  ADD e Store no mesmo grupo
+//   3.  Store + ADD + Store, endereços resolvidos fora de ordem
+//   4.  3 Stores commitados no mesmo ciclo, escritos um por ciclo
+//   5.  rob_id reutilizado não sobrescreve Store já commitado
+//   6.  consulta de Loads: idade, endereço desconhecido, igual e diferente;
+//       Store commitado ainda bloqueia até ser escrito
+//   6b. prioridade: vale o Store mais novo entre os mais antigos que o Load
+//   6c. Store que coincide, mas ainda sem dado: o Load espera
+//   6d. recuperação: corte, commitados mantidos, endereço atrasado ignorado
+//   6e. tamanhos (sb, sh, sw): forwarding com extensão, sobreposição parcial
+//       espera, funct3 de cada escrita
+//   6f. commit e flush no mesmo ciclo
+//   7.  stop com 14 Stores pendentes
+//   8.  reset
+//
+// Para gerar formas de onda: vvp ... +vcd (grava store_buffer.vcd).
+//==============================================================================
+module tb_store_buffer();
 
 reg clk, rst;
 
 reg [2:0]  v;
 reg [2:0]  dst1, dst2, dst3;
 reg [4:0]  rob_id1, rob_id2, rob_id3;
-reg [31:0] dado1, dado2, dado3;
 
 reg [1:0]  wb;              // Caminhos 1 e 2 (o caminho 3 só recebe desvios)
 reg [4:0]  rid1, rid2;
@@ -13,7 +40,7 @@ reg [31:0] r1, r2;
 
 reg [2:0]  cv;
 
-//IVAN FEATURE: dado do Store chega no envio
+// Dado do Store, que chega no envio
 reg        store1_valid, store2_valid;
 reg [4:0]  store1_rob_id, store2_rob_id;
 reg [31:0] store1_dado, store2_dado;
@@ -21,12 +48,12 @@ reg [31:0] store1_dado, store2_dado;
 reg [4:0]  q_idade;
 reg [31:0] q_addr;
 
-//IVAN FEATURE: recuperação
+// Recuperação
 reg        flush_ok;
 reg  [4:0] flush_rob_id, rob_head;
 reg  [4:0] p;
 
-//IVAN FEATURE: tamanho dos acessos (padrão: palavra)
+// Tamanho dos acessos (padrão: palavra)
 reg  [2:0] f3_1 = 3'b010, f3_2 = 3'b010, f3_3 = 3'b010, q_funct3 = 3'b010;
 wire [2:0] mem_funct3;
 
@@ -49,7 +76,6 @@ store_buffer U_sb (
     .wb(wb),
     .rid1(rid1), .rid2(rid2),
     .r1(r1), .r2(r2),
-    //IVAN FEATURE
     .store1_valid(store1_valid), .store2_valid(store2_valid),
     .store1_rob_id(store1_rob_id), .store2_rob_id(store2_rob_id),
     .store1_dado(store1_dado), .store2_dado(store2_dado),
@@ -60,8 +86,7 @@ store_buffer U_sb (
     .mem_addr(mem_addr),
     .mem_dado(mem_dado),
     .stop(stop),
-    .flush_ok(flush_ok), .flush_rob_id(flush_rob_id), .rob_head(rob_head),  //IVAN FEATURE
-    //IVAN FEATURE: tamanho dos acessos
+    .flush_ok(flush_ok), .flush_rob_id(flush_rob_id), .rob_head(rob_head),
     .funct3_1(f3_1), .funct3_2(f3_2), .funct3_3(f3_3),
     .q_funct3(q_funct3), .mem_funct3(mem_funct3)
 );
@@ -102,7 +127,7 @@ end
 
 // ─── Tasks ───────────────────────────────────────────────
 
-//IVAN FEATURE: Despacho enviando o dado de um Store já alocado
+// Despacho enviando o dado de um Store já alocado (porta 1)
 task envia_dado;
     input [4:0]  _rob_id;
     input [31:0] _dado;
@@ -121,11 +146,10 @@ task despacha;
     begin
         v = _v; dst1 = _dst1; dst2 = _dst2; dst3 = _dst3;
         rob_id1 = _rob_id1; rob_id2 = _rob_id2; rob_id3 = _rob_id3;
-        dado1 = _dado1; dado2 = _dado2; dado3 = _dado3;
         @(posedge clk); #1;
         v = 3'b0;
 
-        //IVAN FEATURE: o dado chega depois da alocação, no envio (um Store por ciclo)
+        // O dado chega depois da alocação, no envio (um Store por ciclo)
         if (_v[0] && _dst1 == 3'b100) envia_dado(_rob_id1, _dado1);
         if (_v[1] && _dst2 == 3'b100) envia_dado(_rob_id2, _dado2);
         if (_v[2] && _dst3 == 3'b100) envia_dado(_rob_id3, _dado3);
@@ -213,7 +237,7 @@ task consulta;
     end
 endtask
 
-//IVAN FEATURE: Consulta de um Load de tamanho dado
+// Consulta de um Load de tamanho dado
 task consulta_f3;
     input [2:0]  _f3;
     input [4:0]  _idade;
@@ -227,7 +251,6 @@ task consulta_f3;
     end
 endtask
 
-//IVAN FEATURE
 task checa;
     input cond;
     input [8*44-1:0] nome;
@@ -245,18 +268,18 @@ endtask
 integer t0;
 
 initial begin
-    $dumpfile("store_buffer.vcd");
-    $dumpvars(0, store_buffer_tb);
+    if ($test$plusargs("vcd")) begin
+        $dumpfile("store_buffer.vcd");
+        $dumpvars(0, tb_store_buffer);
+    end
 
     clk = 0; rst = 1;
     v = 3'b0; {dst1,dst2,dst3} = 9'b0;
     {rob_id1,rob_id2,rob_id3} = 15'b0;
-    {dado1,dado2,dado3} = 96'b0;
     wb = 2'b0; {rid1,rid2} = 10'b0; {r1,r2} = 64'b0;
     cv = 3'b0;
     q_idade = 5'd0; q_addr = 32'd0;
-    flush_ok = 1'b0; flush_rob_id = 5'd0; rob_head = 5'd0;  //IVAN FEATURE
-    //IVAN FEATURE
+    flush_ok = 1'b0; flush_rob_id = 5'd0; rob_head = 5'd0;
     store1_valid = 1'b0; store2_valid = 1'b0;
     store1_rob_id = 5'd0; store2_rob_id = 5'd0;
     store1_dado = 32'd0; store2_dado = 32'd0;
@@ -367,7 +390,7 @@ initial begin
     ciclos(3);
     checa_vazio("escritas do teste 6b");
 
-    //IVAN FEATURE: Teste 6c: Store que coincide, mas ainda sem dado
+    // ── Teste 6c: Store que coincide, mas ainda sem dado ──
     $display("\n=== TESTE 6c: Store sem dado ===");
     t0 = sb_tail;
     v = 3'b001; dst1 = 3'b100; rob_id1 = 5'd1;   // alocação sem envio do dado
@@ -384,7 +407,7 @@ initial begin
     ciclos(1);
     checa_vazio("escrita do teste 6c");
 
-    //IVAN FEATURE: Teste 6d: recuperação (flush de desvio)
+    // ── Teste 6d: recuperação (flush de desvio) ──
     // S11 e S13 commitados (esperando a escrita); S15 e S17 pendentes; B = 16
     $display("\n=== TESTE 6d: recuperacao ===");
     rob_head = 5'd10;
@@ -419,7 +442,7 @@ initial begin
     checa_vazio("escritas do teste 6d");
     rob_head = 5'd0;
 
-    //IVAN FEATURE: Teste 6e: tamanhos de acesso
+    // ── Teste 6e: tamanhos de acesso ──
     // S20 sb em 0x601, S21 sh em 0x702, S22 sw em 0x800 (todos mais antigos que o Load)
     $display("\n=== TESTE 6e: tamanhos ===");
     t0 = sb_tail;
@@ -460,7 +483,7 @@ initial begin
     ciclos(1);
     checa_vazio("escritas do teste 6e");
 
-    //IVAN FEATURE: Teste 6f: commit e flush no mesmo ciclo
+    // ── Teste 6f: commit e flush no mesmo ciclo ──
     // rob_head = 1; Stores 1, 2, 3, 5, 6; B = 4. Os Stores 1 e 2 fazem commit no ciclo do
     // flush; o 3 é mantido sem commit; 5 e 6 são descartados
     $display("\n=== TESTE 6f: commit e flush no mesmo ciclo ===");
@@ -492,12 +515,7 @@ initial begin
             despacha(3'b011, 3'b100, 3'b100, 3'b000, 5'd17+j*2, 5'd18+j*2, 5'd0,
                      32'd1000+j, 32'd2000+j, 32'd0);
     end
-    if (stop !== 1'b1) begin
-        $display("FALHOU (stop): 14 Stores pendentes e stop=%b", stop);
-        erros = erros + 1;
-    end else begin
-        $display("PASSOU: stop com 14 Stores pendentes");
-    end
+    checa(stop === 1'b1, "stop com 14 Stores pendentes");
 
     // ── Teste 8: Reset ──
     $display("\n=== TESTE 8: Reset ===");

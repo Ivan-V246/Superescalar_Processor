@@ -1,3 +1,20 @@
+//==============================================================================
+// Testbench do caminho de desvio (caminho 3)
+//
+// Envia um desvio por vez (testa), com a previsão do BTB (previu, alvo_previsto),
+// e confere no ciclo seguinte wb, rid, r (pc + 4 em JAL/JALR, 0 nos
+// condicionais), tomado, alvo real, errou e pc_desvio.
+//
+// Grupos:
+//   - reset: ready = 1 e nada sai
+//   - JAL e JALR (alvo do JALR com o bit 0 zerado)
+//   - condicionais: BEQ, BNE, e BLT/BGE/BLTU/BGEU com e sem sinal; funct3
+//     inválidos não desviam
+//   - previsão: errou quando a direção ou o alvo previsto difere do real
+//   - fora do escopo: instrução que não é desvio responde sem desviar
+//   - limite do pc: pc + imm e pc + 4 dão a volta em 1024
+//   - sem envio, envios seguidos e reset junto com envio
+//==============================================================================
 module tb_caminho_desvio();
 
 reg clk, rst;
@@ -14,8 +31,9 @@ wire        ready;
 wire        wb;
 wire [4:0]  rid;
 wire [31:0] r;
-wire        tomado, errou;   //IVAN FEATURE: sem resolvido (igual ao wb)
+wire        tomado, errou;   // desvio pulou; previsão errada
 wire [9:0]  alvo;
+wire [9:0]  pc_desvio;       // PC do desvio, para o BTB
 
 integer erros;
 
@@ -27,7 +45,8 @@ caminho_desvio U_cd (
     .previu(previu), .alvo_previsto(alvo_previsto),
     .ready(ready),
     .wb(wb), .rid(rid), .r(r),
-    .tomado(tomado), .alvo(alvo), .errou(errou)
+    .tomado(tomado), .alvo(alvo), .errou(errou),
+    .pc_desvio(pc_desvio)
 );
 
 always #5 clk = ~clk;
@@ -52,12 +71,13 @@ task testa;
         @(posedge clk); #1;
         valido = 1'b0;
         if (wb !== 1'b1 || rid !== _id || r !== r_esp ||
-            tomado !== tomado_esp || alvo !== alvo_esp || errou !== errou_esp) begin
+            tomado !== tomado_esp || alvo !== alvo_esp || errou !== errou_esp ||
+            pc_desvio !== _pc) begin
             erros = erros + 1;
-            $display("  [FALHA] %0s: wb=%b rid=%0d r=%0d tomado=%b alvo=%0d errou=%b",
-                     nome, wb, rid, r, tomado, alvo, errou);
-            $display("          esperado: rid=%0d r=%0d tomado=%b alvo=%0d errou=%b",
-                     _id, r_esp, tomado_esp, alvo_esp, errou_esp);
+            $display("  [FALHA] %0s: wb=%b rid=%0d r=%0d tomado=%b alvo=%0d errou=%b pc_desvio=%0d",
+                     nome, wb, rid, r, tomado, alvo, errou, pc_desvio);
+            $display("          esperado: rid=%0d r=%0d tomado=%b alvo=%0d errou=%b pc_desvio=%0d",
+                     _id, r_esp, tomado_esp, alvo_esp, errou_esp, _pc);
         end else
             $display("  [OK]    %0s: r=%0d tomado=%b alvo=%0d errou=%b", nome, r, tomado, alvo, errou);
     end
@@ -88,7 +108,8 @@ initial begin
     if (ready !== 1'b1 || alvo !== 10'd0 || r !== 32'd0) begin
         erros = erros + 1;
         $display("  [FALHA] ready=%b alvo=%0d r=%0d", ready, alvo, r);
-    end
+    end else
+        $display("  [OK]    reset: ready=1 alvo=0 r=0");
     testa_vazio("apos reset");
 
     // r = pc + 4 ; alvo = pc + imm
@@ -179,7 +200,8 @@ initial begin
     end else
         $display("  [OK]    reset: r=0 rid=0 alvo=0");
 
-    $display("--- Erros: %0d ---", erros);
+    if (erros == 0) $display("\nTODOS OS TESTES PASSARAM");
+    else            $display("\n%0d ERRO(S)", erros);
     $finish;
 end
 

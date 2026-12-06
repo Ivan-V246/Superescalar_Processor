@@ -1,4 +1,31 @@
-module load_buffer_tb();
+//==============================================================================
+// Testbench do Load Buffer
+//
+// O despacho (despacha), o ROB (lready) e a memória (mem_data / mem_done) são
+// simulados aqui. executa_load entrega o endereço e depois o dado da memória, e
+// confere lb_done, lb_rid e lb_dado. A consulta ao Store Buffer (q_espera,
+// q_hit, q_dado) é controlada por cada teste.
+//
+// Testes:
+//   1.  1 Load no slot 1
+//   2.  ADD no slot 1 e Load no slot 2
+//   3.  Loads nos slots 1 e 3, com ADD no meio (alocação compactada)
+//   4.  3 Loads no mesmo grupo, executados em ordem
+//   4b. idade de cada Load (tail do Store Buffer + Stores anteriores do grupo)
+//       e q_espera bloqueando o mem_req
+//   4c. forwarding: o Load termina no mesmo ciclo com o dado do Store Buffer,
+//       sem acessar a memória; q_espera tem prioridade sobre q_hit
+//   4d. recuperação: corte pelos rob_ids, Load já terminado e descartado,
+//       resposta da memória de Load descartado ignorada, forwarding de Load
+//       descartado e Load antigo terminando no ciclo do flush
+//   4e. funct3 de cada Load segue a posição compactada
+//   4f. flush com Loads já terminados à frente do corte
+//   5.  stop com 14 posições ocupadas
+//   6.  reset esvazia o buffer
+//
+// Para gerar formas de onda: vvp ... +vcd (grava load_buffer.vcd).
+//==============================================================================
+module tb_load_buffer();
 
 reg clk, rst;
 
@@ -13,7 +40,7 @@ reg        mem_done;
 reg [4:0]  sb_tail;
 reg        q_espera;
 
-//IVAN FEATURE: recuperação
+// recuperação
 reg        flush_ok;
 reg  [4:0] flush_rob_id, rob_head;
 reg  [4:0] p0;
@@ -30,7 +57,7 @@ wire [4:0]  lb_rid;
 wire [31:0] lb_dado;
 wire        stop;
 
-//IVAN FEATURE: tamanho dos acessos (padrão: palavra)
+// tamanho dos acessos (padrão: palavra)
 reg  [2:0] f3_1 = 3'b010, f3_2 = 3'b010, f3_3 = 3'b010;
 wire [2:0] q_funct3, mem_funct3;
 
@@ -42,11 +69,11 @@ load_buffer U_lb (
     .lrid(lrid), .lready(lready),
     .sb_tail(sb_tail), .q_idade(q_idade), .q_espera(q_espera),
     .q_hit(q_hit), .q_dado(q_dado),
-    .flush_ok(flush_ok), .flush_rob_id(flush_rob_id), .rob_head(rob_head),  //IVAN FEATURE
+    .flush_ok(flush_ok), .flush_rob_id(flush_rob_id), .rob_head(rob_head),
     .mem_req(mem_req), .mem_data(mem_data), .mem_done(mem_done),
     .lb_done(lb_done), .lb_rid(lb_rid), .lb_dado(lb_dado),
     .stop(stop),
-    //IVAN FEATURE: tamanho dos acessos
+    // tamanho dos acessos
     .funct3_1(f3_1), .funct3_2(f3_2), .funct3_3(f3_3),
     .q_funct3(q_funct3), .mem_funct3(mem_funct3)
 );
@@ -78,21 +105,27 @@ task despacha;
     end
 endtask
 
+// Endereço pronto depois de addr_ciclos; dado da memória depois de mem_ciclos.
+// Confere que o Load de lrid termina com o dado entregue.
 task executa_load;
     input [31:0] _addr;
     input [31:0] _data;
     input integer addr_ciclos;
     input integer mem_ciclos;
+    reg   [4:0]  rid_esp;
     begin
         repeat(addr_ciclos) @(posedge clk);
         #1;
         lready = 1;
+        rid_esp = lrid;
         $display("  [ROB] lrid=%0d endereço pronto: 0x%08h", lrid, _addr);
         repeat(mem_ciclos) @(posedge clk);
         #1;
         mem_data = _data;
         mem_done = 1;
         $display("  [MEM] dado=%0d", _data);
+        #1;
+        checa(lb_done === 1'b1 && lb_rid === rid_esp && lb_dado === _data, "executa_load: lb_done, lb_rid e lb_dado");
         @(posedge clk); #1;
         mem_done = 0;
         lready   = 0;
@@ -125,24 +158,19 @@ task checa;
 endtask
 
 // ─── Testes ──────────────────────────────────────────────
-// Mapa de rob_ids:
-// Teste 1: rob_id=0 (Load)
-// Teste 2: rob_id=1 (ADD), rob_id=2 (Load) — Load no slot 2
-// Teste 3: rob_id=3 (Load), rob_id=4 (ADD), rob_id=5 (Load) — Loads nos slots 1 e 3
-// Teste 4: rob_id=6,7,8 (3 Loads)
-// Teste 5: enche até stop
-// Teste 6: reset
 
 initial begin
-    $dumpfile("load_buffer.vcd");
-    $dumpvars(0, load_buffer_tb);
+    if ($test$plusargs("vcd")) begin
+        $dumpfile("load_buffer.vcd");
+        $dumpvars(0, tb_load_buffer);
+    end
 
     clk = 0; rst = 1;
     v = 3'b0; {dst1,dst2,dst3} = 9'b0;
     {rob_id1,rob_id2,rob_id3} = 15'b0;
     lready = 0; mem_data = 32'b0; mem_done = 0;
     sb_tail = 5'd0; q_espera = 1'b0; q_hit = 1'b0; q_dado = 32'd0;
-    flush_ok = 1'b0; flush_rob_id = 5'd0; rob_head = 5'd0;  //IVAN FEATURE
+    flush_ok = 1'b0; flush_rob_id = 5'd0; rob_head = 5'd0;
     @(posedge clk); #1;
     rst = 0;
 
@@ -243,7 +271,7 @@ initial begin
 
     checa(U_lb.mem_ptr === U_lb.tail, "Loads do teste 4c liberados");
 
-    //IVAN FEATURE: Teste 4d: recuperação (flush de desvio)
+    // ── Teste 4d: recuperação (flush de desvio) ──
     // rob_head = 10; Loads por rob_id; B é o desvio que errou
     $display("\n=== TESTE 4d: recuperacao ===");
     rob_head = 5'd10;
@@ -305,7 +333,7 @@ initial begin
     checa(U_lb.mem_ptr === p0 + 5'd4 && U_lb.tail === p0 + 5'd4, "mantem 22, descarta 24; buffer vazio");
     rob_head = 5'd0;
 
-    //IVAN FEATURE: Teste 4e: tamanho do acesso (funct3)
+    // ── Teste 4e: tamanho do acesso (funct3) ──
     // Load (lb) + ADD + Load (lhu): o funct3 segue a posição compactada de cada Load
     $display("\n=== TESTE 4e: funct3 ===");
     p0 = U_lb.tail;
@@ -321,7 +349,7 @@ initial begin
     executa_load(32'h14, 32'd6, 0, 1);
     checa(U_lb.mem_ptr === U_lb.tail, "Loads do teste 4e liberados");
 
-    //IVAN FEATURE: Teste 4f: flush com Loads já terminados
+    // ── Teste 4f: flush com Loads já terminados ──
     // rob_head = 1; Loads 1, 2, 3, 5, 6; B = 4. Os Loads 1 e 2 já terminaram (posições
     // liberadas); o 3 é mantido sem ter executado; 5 e 6 são descartados
     $display("\n=== TESTE 4f: flush com Loads ja terminados ===");
@@ -373,10 +401,9 @@ initial begin
     checa(U_lb.mem_ptr === 5'd0 && U_lb.tail === 5'd0 && stop === 1'b0, "reset esvazia o buffer");
 
     if (erros == 0)
-        $display("\nTESTES VERIFICADOS PASSARAM");
+        $display("\nTODOS OS TESTES PASSARAM");
     else
         $display("\n%0d ERRO(S)", erros);
-    $display("\nFim dos testes.");
     #20;
     $finish;
 end

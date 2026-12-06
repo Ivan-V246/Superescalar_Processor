@@ -1,10 +1,15 @@
 `timescale 1ns/1ps
 
-// Testbench do decodificador.
-//   Parte 1: casos dirigidos, um por classe de instrucao, com imediatos
-//            positivos e negativos, LUI/AUIPC, ilegais (viram NOP) e paradas.
-//   Parte 2: 20000 instrucoes aleatorias comparadas com um modelo de
-//            referencia escrito aqui, de forma independente do DUT.
+//==============================================================================
+// Testbench do decodificador
+//
+//   Parte 1: casos dirigidos, um por classe de instrução, com imediatos
+//            positivos e negativos, LUI/AUIPC, ilegais (viram NOP) e paradas
+//            (ECALL, EBREAK, instrução toda zero ou indefinida); o NOP
+//            canônico (ADDI x0, x0, 0) não é parada.
+//   Parte 2: 20000 instruções aleatórias comparadas com um modelo de
+//            referência escrito aqui, de forma independente do DUT.
+//==============================================================================
 module tb_decodificacao;
 
     reg  [31:0] instr;
@@ -192,7 +197,6 @@ module tb_decodificacao;
           confere("JALR/f3 (ileg)",0, 1, 0, 3'b000, 0,  0,  0,  0, 3'b000, 0);
         instr = 32'h00000000;
           confere("zeros (parada)",1, 0, 0, 3'b000, 0,  0,  0,  0, 3'b000, 0);
-
         instr = 32'h00100073;   // EBREAK
           confere("EBREAK (parada)",1, 0, 0, 3'b000, 0,  0,  0,  0, 3'b000, 0);
         instr = 32'hxxxxxxxx;   // memoria nao carregada
