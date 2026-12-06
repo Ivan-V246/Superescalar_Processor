@@ -15,7 +15,11 @@ module processador (input clk, input rst);
     wire       flush_ok;
     wire [9:0] alvo_desvio;
     wire       pc_advence;      // vem do despacho
-    wire [9:0] pc_prox = rst ? 10'd0 : flush_ok ? alvo_desvio : pc_advence ? pc + 10'd12 : pc;
+    //IVAN FEATURE: salto previsto pelo BTB (o despacho aceitou um grupo que termina nele)
+    wire       redir_busca;
+    wire [9:0] alvo_busca;
+    wire [9:0] pc_prox = rst ? 10'd0 : flush_ok ? alvo_desvio : redir_busca ? alvo_busca :
+                         pc_advence ? pc + 10'd12 : pc;
 
     always @(posedge clk) begin
         if (rst) begin
@@ -23,6 +27,9 @@ module processador (input clk, input rst);
             grupo_valido <= 0;
         end else if (flush_ok) begin
             pc           <= alvo_desvio;          // redireciona a busca
+            grupo_valido <= 1;
+        end else if (redir_busca) begin           //IVAN FEATURE: busca segue o alvo previsto
+            pc           <= alvo_busca;
             grupo_valido <= 1;
         end else if (pc_advence) begin
             pc           <= pc + 12;
@@ -37,11 +44,11 @@ module processador (input clk, input rst);
     wire [63:0] mei_saida2;
 
     //IVAN FEATURE: PC de cada slot (vem da MEI, junto com a instrução) e previsão
-    //de desvio (fora da MEI). Sem BTB ligado, a previsão é sempre "não pula": a
-    //integração troca estes fios pelas saídas do BTB, consultado com mei_pc0.
+    //de desvio, feita pelo BTB com o PC do grupo que a MEI entrega (mei_pc0)
     wire [9:0] mei_pc0, mei_pc1, mei_pc2;
-    wire       mei_previu0 = 1'b0, mei_previu1 = 1'b0, mei_previu2 = 1'b0;
-    wire [9:0] mei_alvo0 = 10'd0, mei_alvo1 = 10'd0, mei_alvo2 = 10'd0;
+    wire       mei_previu0, mei_previu1, mei_previu2;
+    wire [9:0] mei_alvo0, mei_alvo1, mei_alvo2;
+    wire [9:0] d_pc_desvio;     // caminho 3 → BTB: PC do desvio resolvido
 
     MEI mei (
         .clk(clk),
@@ -145,7 +152,7 @@ module processador (input clk, input rst);
         .mei_pc0(mei_pc0), .mei_pc1(mei_pc1), .mei_pc2(mei_pc2),
         .previu0(mei_previu0), .previu1(mei_previu1), .previu2(mei_previu2),   //IVAN FEATURE: portas renomeadas
         .alvo0(mei_alvo0), .alvo1(mei_alvo1), .alvo2(mei_alvo2),
-        .redir_busca(), .alvo_busca(),   //IVAN FEATURE: BTB ainda não ligado
+        .redir_busca(redir_busca), .alvo_busca(alvo_busca),   //IVAN FEATURE: salto previsto
         .mei_stop(), .pc_advence(pc_advence), .ocupacao(),
         .stop(rob_stop), .Rob_tail(rob_tail),
         .load_buffer_stop(lb_stop), .store_buffer_stop(sb_stop),
@@ -256,7 +263,18 @@ module processador (input clk, input rst);
         .rob_id(p3_rob_id), .previu(p3_previu), .alvo_previsto(p3_alvo),
         .ready(p3_ready),
         .wb(wb3), .rid(rid3), .r(r3),
-        .tomado(d_tomado), .alvo(alvo_desvio), .errou(d_errou)
+        .tomado(d_tomado), .alvo(alvo_desvio), .errou(d_errou),
+        .pc_desvio(d_pc_desvio)   //IVAN FEATURE: atualização do BTB
+    );
+
+    //IVAN FEATURE: BTB — prevê os 3 slots do grupo que a MEI entrega e aprende
+    //com os desvios resolvidos pelo caminho 3
+    btb btb_u (
+        .clk(clk), .rst(rst),
+        .pc_busca(mei_pc0),
+        .previu0(mei_previu0), .previu1(mei_previu1), .previu2(mei_previu2),
+        .alvo0(mei_alvo0), .alvo1(mei_alvo1), .alvo2(mei_alvo2),
+        .upd_valid(wb3), .upd_pc(d_pc_desvio), .upd_tomado(d_tomado), .upd_alvo(alvo_desvio)
     );
 
     // ---- ROB ----

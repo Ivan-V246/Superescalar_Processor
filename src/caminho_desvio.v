@@ -4,7 +4,8 @@
 // Resolve JAL, JALR e os condicionais BEQ, BNE, BLT, BGE, BLTU, BGEU.
 // O despacho envia para cá só desvios, em ordem entre si, um por ciclo.
 //
-//   - Recebe a instrução com os operandos certos (da unidade de hazard), o PC
+//   - Recebe a instrução com os operandos certos (do despacho, via consulta ao
+//     ROB), o PC (IVAN FEATURE)
 //     e a previsão feita na busca (previu / alvo_previsto).
 //   - Calcula se o desvio pula e qual é o próximo PC correto.
 //   - Se a direção ou o alvo previstos estiverem errados, sinaliza errou,
@@ -30,7 +31,7 @@ module caminho_desvio (
 
     output wire        ready,           // Sinal para receber novas instruções; Atualmente, sempre 1
 
-    //---- Saídas: resultado para o ROB e o hazard (1 ciclo depois) ----
+    //---- Saídas: resultado para o ROB (1 ciclo depois) ---- (IVAN FEATURE)
     output reg         wb,              // Desvio resolvido
     output reg  [4:0]  rid,             // rob_id dele
     output reg  [31:0] r,               // rd: pc + 4 (JAL/JALR); 0 nos condicionais

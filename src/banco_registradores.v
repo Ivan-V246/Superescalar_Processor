@@ -12,13 +12,13 @@
 //
 // Sem bypass: depois da borda, as leituras já mostram o valor novo, mas quem
 // captura na mesma borda ainda recebe o anterior. O valor de uma instrução
-// ainda não commitada vem do hazard (forwarding), não do banco.
+// ainda não commitada vem do ROB (consulta de operandos), não do banco. (IVAN FEATURE)
 //==============================================================================
 
 module banco_registradores (
     input wire clk, rst,
 
-    //---- Leitura: despacho envia os números, caminhos recebem os valores ----
+    //---- Leitura: despacho envia os números, o ROB recebe os valores ---- (IVAN FEATURE)
     input  wire [4:0]  rs1_1, rs2_1,               // Caminho 1 (comum)
     input  wire [4:0]  rs1_2, rs2_2,               // Caminho 2 (comum)
     input  wire [4:0]  rs1_3, rs2_3,               // Caminho 3 (desvio)

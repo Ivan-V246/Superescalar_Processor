@@ -4,7 +4,8 @@
 // Executa as instruções comuns: tipo R, tipo I, LUI, AUIPC, e calcula o
 // endereço dos loads e stores.
 //
-//   - Recebe a instrução com os operandos certos (da unidade de hazard) e o PC.
+//   - Recebe a instrução com os operandos certos (do despacho, via consulta ao
+//     ROB) e o PC. (IVAN FEATURE)
 //   - Calcula o resultado na ULA: o valor de rd, ou o endereço (rs1 + imm)
 //     nos loads e stores, que vai ao ROB e aos buffers.
 //   - Não escreve no banco nem acessa a memória: isso é feito pelo ROB (commit)
@@ -25,7 +26,7 @@ module caminho (
 
     output wire        ready,           // Sinal para receber novas instruções; Atualmente, sempre 1
 
-    //---- Saídas: resultado para o ROB e o hazard (1 ciclo depois) ----
+    //---- Saídas: resultado para o ROB (1 ciclo depois) ---- (IVAN FEATURE)
     output reg         wb,              // Instrução terminou
     output reg  [4:0]  rid,             // rob_id dela
     output reg  [31:0] r                // Valor de rd, ou endereço (load/store)
