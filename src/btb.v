@@ -13,7 +13,9 @@
 //   tag    = pc[9:7]  (diferencia os PCs que caem na mesma posição)
 //
 // Contador de 2 bits com saturação: 00 e 01 preveem "não pula", 10 e 11 "pula".
-// Uma posição nova nasce em 01 e já recebe o resultado do desvio que a criou.
+// Uma posição nova só é criada por um desvio que pula: nasce em 01 e já recebe
+// esse resultado (vai a 10). Um desvio sem posição que não pula é ignorado, pois
+// sem entrada a previsão já é "não pula" e ele não expulsa a posição de outro.
 // O alvo só é gravado quando o desvio pula (é o único caso em que é usado).
 //
 // Uma previsão errada não quebra nada: o caminho de desvio detecta e a
@@ -78,7 +80,7 @@ module btb (
                 alvo[i]   <= 10'b0;
                 estado[i] <= 2'b01;
             end
-        end else if (upd_valid) begin
+        end else if (upd_valid && (upd_tomado || !nova)) begin
             valido[pos_upd] <= 1'b1;
             tag[pos_upd]    <= upd_pc[9:7];
             estado[pos_upd] <= proximo;

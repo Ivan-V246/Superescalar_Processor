@@ -111,10 +111,14 @@ module tb_btb;
         atualiza(10'd8, 1, 10'd40); checa_estado(10'd8, 2'b01, "00 pula");
         checa(10'd8, 0, 0, 0,      "01 continua prevendo nao pula");
 
-        // ── Teste 4: desvio novo que não pula (01 -> 00) ──
+        // ── Teste 4: desvio novo que não pula não é alocado ──
         $display("\n=== TESTE 4: desvio novo que nao pula ===");
         atualiza(10'd12, 0, 10'd0);
-        checa_estado(10'd12, 2'b00, "nasce em 01 e nao pula");
+        if (dut.valido[3] !== 1'b0) begin
+            $display("FALHOU (desvio que nao pula nao ocupa posicao): valido=%b", dut.valido[3]);
+            erros = erros + 1;
+        end else
+            $display("PASSOU: desvio que nao pula nao ocupa posicao");
         checa(10'd12, 0, 0, 0, "PC 12 sem previsao");
 
         // ── Teste 5: alvo atualizado quando muda (ex.: jalr) ──
@@ -132,6 +136,8 @@ module tb_btb;
         checa_estado(10'd148, 2'b10, "posicao reiniciada pela nova tag");
         checa(10'd148, 0, 1, 10'd300, "PC 148 previsto");
         checa(10'd20,  0, 0, 0,       "PC 20 perdeu a posicao");
+        atualiza(10'd20, 0, 10'd0);
+        checa(10'd148, 0, 1, 10'd300, "PC 20 sem pular nao expulsa o 148");
 
         // ── Teste 7: consulta no ciclo da atualização vê o valor antigo ──
         $display("\n=== TESTE 7: consulta durante a atualizacao ===");
