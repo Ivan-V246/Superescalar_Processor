@@ -27,6 +27,7 @@
 //do descarte nada é enviado nem alocado.
 //
 //Contadores de desempenho: ver o fim do arquivo.
+
 module despacho(
     input wire clk, rst,
 
@@ -110,7 +111,11 @@ module despacho(
 
     //Sinais enviados pela BTB
     input wire previu0, previu1, previu2,
-    input wire [9:0] alvo0, alvo1, alvo2
+    input wire [9:0] alvo0, alvo1, alvo2,
+
+    //Sinais de controle de fluxo
+    output wire       redir_busca,
+    output wire [9:0] alvo_busca
 );
     localparam [2:0] DST_REG   = 3'b000;
     localparam [2:0] DST_LOAD  = 3'b010;
@@ -137,26 +142,6 @@ module despacho(
 
     assign ocupacao = count;
     assign mei_stop = (count >= 5'd14);
-
-    //------------------------------------------------------------------
-    //Operandos usados, pelo opcode (o não usado vai ao ROB com rs = 0)
-    //------------------------------------------------------------------
-    function usa_rs1;
-        input [6:0] opc;
-        usa_rs1 = (opc == 7'b0110011) ||   //tipo R
-                  (opc == 7'b0010011) ||   //tipo I (ULA)
-                  (opc == 7'b0000011) ||   //Load
-                  (opc == 7'b0100011) ||   //Store
-                  (opc == 7'b1100011) ||   //Branch
-                  (opc == 7'b1100111);     //JALR
-    endfunction
-
-    function usa_rs2;
-        input [6:0] opc;
-        usa_rs2 = (opc == 7'b0110011) ||   //tipo R
-                  (opc == 7'b0100011) ||   //Store (dado)
-                  (opc == 7'b1100011);     //Branch
-    endfunction
 
     //------------------------------------------------------------------
     //Decodificação na entrada
@@ -292,13 +277,16 @@ module despacho(
     wire [2:0]  w_dst0, w_dst1, w_dst2;
     wire [3:0]  w_alu0, w_alu1, w_alu2;
     wire [31:0] w_imm0, w_imm1, w_imm2;
+    wire [4:0]  w_rs1_0, w_rs1_1, w_rs1_2;   //IVAN FEATURE: rs já zerado pelo decodificador
+    wire [4:0]  w_rs2_0, w_rs2_1, w_rs2_2;   //quando a instrução não usa o operando
 
+    //IVAN FEATURE: .rs1/.rs2 ligados (substituem as funções usa_rs1/usa_rs2)
     decoder decW0 (.instr(win0[31:0]), .instr_valid(), .parada(), .ilegal(), .desvio(),
-        .dst(w_dst0), .rs1(), .rs2(), .rd(), .alu_op(w_alu0), .mem_funct3(), .imm(w_imm0));
+        .dst(w_dst0), .rs1(w_rs1_0), .rs2(w_rs2_0), .rd(), .alu_op(w_alu0), .mem_funct3(), .imm(w_imm0));
     decoder decW1 (.instr(win1[31:0]), .instr_valid(), .parada(), .ilegal(), .desvio(),
-        .dst(w_dst1), .rs1(), .rs2(), .rd(), .alu_op(w_alu1), .mem_funct3(), .imm(w_imm1));
+        .dst(w_dst1), .rs1(w_rs1_1), .rs2(w_rs2_1), .rd(), .alu_op(w_alu1), .mem_funct3(), .imm(w_imm1));
     decoder decW2 (.instr(win2[31:0]), .instr_valid(), .parada(), .ilegal(), .desvio(),
-        .dst(w_dst2), .rs1(), .rs2(), .rd(), .alu_op(w_alu2), .mem_funct3(), .imm(w_imm2));
+        .dst(w_dst2), .rs1(w_rs1_2), .rs2(w_rs2_2), .rd(), .alu_op(w_alu2), .mem_funct3(), .imm(w_imm2));
 
     //------------------------------------------------------------------
     //Consulta ao ROB
@@ -308,13 +296,14 @@ module despacho(
         qrid2  = w_ok[1] ? q_rob[w_pos1*5 +: 5] : 5'd0;
         qrid3  = w_ok[2] ? q_rob[w_pos2*5 +: 5] : 5'd0;
 
-        qrs1_1 = (w_ok[0] && usa_rs1(win0[6:0])) ? win0[19:15] : 5'd0;
-        qrs1_2 = (w_ok[1] && usa_rs1(win1[6:0])) ? win1[19:15] : 5'd0;
-        qrs1_3 = (w_ok[2] && usa_rs1(win2[6:0])) ? win2[19:15] : 5'd0;
+        //IVAN FEATURE: rs vindo do decodificador
+        qrs1_1 = w_ok[0] ? w_rs1_0 : 5'd0;
+        qrs1_2 = w_ok[1] ? w_rs1_1 : 5'd0;
+        qrs1_3 = w_ok[2] ? w_rs1_2 : 5'd0;
 
-        qrs2_1 = (w_ok[0] && usa_rs2(win0[6:0])) ? win0[24:20] : 5'd0;
-        qrs2_2 = (w_ok[1] && usa_rs2(win1[6:0])) ? win1[24:20] : 5'd0;
-        qrs2_3 = (w_ok[2] && usa_rs2(win2[6:0])) ? win2[24:20] : 5'd0;
+        qrs2_1 = w_ok[0] ? w_rs2_0 : 5'd0;
+        qrs2_2 = w_ok[1] ? w_rs2_1 : 5'd0;
+        qrs2_3 = w_ok[2] ? w_rs2_2 : 5'd0;
     end
 
     //Slot pronto: válido, sem operando em espera e fora do ciclo de descarte
