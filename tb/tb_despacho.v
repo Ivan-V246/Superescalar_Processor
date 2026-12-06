@@ -1,7 +1,7 @@
 `timescale 1ns/1ps
 
 //Testbench do despacho fora de ordem.
-//O ROB é simulado aqui: o Rob_tail avança com as alocações e a consulta de operandos
+//O ROB é simulado aqui: o rob_tail avança com as alocações e a consulta de operandos
 //responde pelo vetor "pronto" (por rob_id), controlado por cada teste.
 //IVAN FEATURE: consulta ao ROB no lugar da unidade de hazard
 module tb_despacho;
@@ -13,13 +13,13 @@ module tb_despacho;
     reg  [9:0]  mei_pc0 = 0, mei_pc1 = 0, mei_pc2 = 0;
     reg         mei_previu0 = 0, mei_previu1 = 0, mei_previu2 = 0;
     reg  [9:0]  mei_alvo0 = 0, mei_alvo1 = 0, mei_alvo2 = 0;
-    wire        mei_stop, pc_advence;
+    wire        mei_stop, pc_advance;
     wire [4:0]  ocupacao;
     wire        redir_busca;
     wire [9:0]  alvo_busca;
 
     reg         stop = 0, load_buffer_stop = 0, store_buffer_stop = 0;
-    reg  [4:0]  Rob_tail = 0, sb_tail = 0, lb_tail = 0;
+    reg  [4:0]  rob_tail = 0;
     wire [2:0]  v, dst1, dst2, dst3;
     wire [4:0]  rd1, rd2, rd3, rob_id1, rob_id2, rob_id3;
 
@@ -35,9 +35,8 @@ module tb_despacho;
     reg  [4:0]  flush_rob_id = 0, rob_head = 0;
 
     wire        p1v, p2v, p3v;
-    wire [31:0] p1i, p2i, p3i, p1imm, p2imm, p3imm;
+    wire [31:0] p1i, p2i, p3i;
     wire [4:0]  p1rob, p2rob, p3rob;
-    wire [3:0]  p1op, p2op;
     wire [9:0]  p1pc, p2pc, p3pc, p3alvo;
     wire        p3prev;
     wire        st1v, st2v;
@@ -51,9 +50,8 @@ module tb_despacho;
         .previu0(mei_previu0), .previu1(mei_previu1), .previu2(mei_previu2),
         .alvo0(mei_alvo0), .alvo1(mei_alvo1), .alvo2(mei_alvo2),
         .redir_busca(redir_busca), .alvo_busca(alvo_busca),
-        .mei_stop(mei_stop), .pc_advence(pc_advence), .ocupacao(ocupacao),
-        .stop(stop), .Rob_tail(Rob_tail), .load_buffer_stop(load_buffer_stop), .store_buffer_stop(store_buffer_stop),
-        .sb_tail(sb_tail), .lb_tail(lb_tail),
+        .mei_stop(mei_stop), .pc_advance(pc_advance), .ocupacao(ocupacao),
+        .stop(stop), .rob_tail(rob_tail), .load_buffer_stop(load_buffer_stop), .store_buffer_stop(store_buffer_stop),
         .v(v), .dst1(dst1), .dst2(dst2), .dst3(dst3), .rd1(rd1), .rd2(rd2), .rd3(rd3),
         .rob_id1(rob_id1), .rob_id2(rob_id2), .rob_id3(rob_id3),
         .funct3_1(), .funct3_2(), .funct3_3(),
@@ -69,15 +67,12 @@ module tb_despacho;
         .path1_valid(p1v), .path2_valid(p2v), .path1_instr(p1i), .path2_instr(p2i),
         .path1_pc(p1pc), .path2_pc(p2pc),
         .path1_rob_id(p1rob), .path2_rob_id(p2rob),
-        .path1_previu(), .path2_previu(), .path1_alvo(), .path2_alvo(),
-        .path1_sb_tail(), .path2_sb_tail(), .path1_lb_tail(), .path2_lb_tail(),
-        .path1_alu_op(p1op), .path2_alu_op(p2op), .path1_imm(p1imm), .path2_imm(p2imm),
         .path1_rs1_data(p1d1), .path1_rs2_data(p1d2), .path2_rs1_data(p2d1), .path2_rs2_data(p2d2),
         .store1_valid(st1v), .store2_valid(st2v), .store1_rob_id(st1rob), .store2_rob_id(st2rob),
         .store1_dado(st1d), .store2_dado(st2d),
         .path3_ready(1'b1), .path3_valid(p3v), .path3_instr(p3i), .path3_pc(p3pc),
         .path3_rob_id(p3rob),
-        .path3_previu(p3prev), .path3_alvo(p3alvo), .path3_sb_tail(), .path3_lb_tail(), .path3_imm(p3imm),
+        .path3_previu(p3prev), .path3_alvo(p3alvo),
         .path3_rs1_data(p3d1), .path3_rs2_data(p3d2)
     );
 
@@ -94,9 +89,9 @@ module tb_despacho;
 
     //ROB simulado: o tail avança com as alocações e volta no descarte
     always @(posedge clk)
-        if (rst) Rob_tail <= 0;
-        else if (flush_ok) Rob_tail <= flush_rob_id + 5'd1;
-        else Rob_tail <= Rob_tail + v[0] + v[1] + v[2];
+        if (rst) rob_tail <= 0;
+        else if (flush_ok) rob_tail <= flush_rob_id + 5'd1;
+        else rob_tail <= rob_tail + v[0] + v[1] + v[2];
 
     //Instruções
     function [31:0] ADD(input [4:0] rd, rs1, rs2); ADD = {7'd0, rs2, rs1, 3'b000, rd, 7'b0110011}; endfunction
@@ -143,7 +138,7 @@ module tb_despacho;
         #1;
         if (v !== 3'b111 || rob_id1 !== 0 || rob_id2 !== 1 || rob_id3 !== 2) falha("alocacao: v/rob_id");
         if (dst1 !== 3'b000 || dst2 !== 3'b010 || rd1 !== 3 || rd2 !== 4 || rd3 !== 0) falha("alocacao: dst/rd");
-        if (!pc_advence) falha("alocacao: pc_advence");
+        if (!pc_advance) falha("alocacao: pc_advance");
         @(posedge clk); #1; mei_valid = 0; #1;
         //Consulta ao ROB: as 3 da janela, com o rs2 do LW zerado
         if (qrid1 !== 0 || qrid2 !== 1 || qrid3 !== 2) falha("consulta: qrid");
@@ -151,7 +146,7 @@ module tb_despacho;
             falha("consulta: qrs");
         //Tudo pronto: ADD e LW nos caminhos 1 e 2, BEQ no 3
         if (!p1v || p1rob !== 0 || !p2v || p2rob !== 1 || !p3v || p3rob !== 2) falha("envio do trio");
-        if (p3imm !== 32'd8) falha("campos enviados");
+        if (p1i !== ADD(5'd3, 5'd1, 5'd2) || p3i !== BEQ(5'd4, 5'd5)) falha("campos enviados");
         //Valores dos operandos vindos do ROB, cada um no seu caminho
         if (p1d1 !== 32'h100 || p1d2 !== 32'h200 || p2d1 !== 32'h101 || p3d1 !== 32'h102 || p3d2 !== 32'h202)
             falha("operandos do ROB nos caminhos");
@@ -223,7 +218,7 @@ module tb_despacho;
         mei_valid = 3'b111; mei_instr0 = NOP; mei_instr1 = NOP; mei_instr2 = NOP;
         #1;
         if (p1v || p2v || p3v) falha("enviou no ciclo do descarte");
-        if (v !== 0 || pc_advence) falha("alocou no ciclo do descarte");
+        if (v !== 0 || pc_advance) falha("alocou no ciclo do descarte");
         @(posedge clk); #1;
         flush_ok = 0; mei_valid = 0; #1;
         if (ocupacao !== 2) falha("deveria manter a posicao da ADD antiga (e o buraco do BEQ)");
@@ -256,7 +251,7 @@ module tb_despacho;
         reinicia;
         @(negedge clk);
         load_buffer_stop = 1; mei_valid = 3'b001; mei_instr0 = LW(5'd1, 5'd2); #1;
-        if (v !== 0 || pc_advence) falha("load alocado com o load buffer cheio");
+        if (v !== 0 || pc_advance) falha("load alocado com o load buffer cheio");
         @(posedge clk); #1;
         if (dut.cnt_entrada_bloqueada !== 1) falha("contador entrada_bloqueada");
         load_buffer_stop = 0; mei_valid = 0;
@@ -286,9 +281,9 @@ module tb_despacho;
         mei_valid = 3'b111; mei_instr0 = NOP; mei_instr1 = BEQ(5'd1, 5'd2); mei_instr2 = NOP;
         mei_previu1 = 1; mei_alvo1 = 10'd200;
         stop = 1; #1;   //ROB cheio: o grupo não entra, então a busca não é redirecionada
-        if (pc_advence || redir_busca) falha("BTB: redir_busca com o grupo recusado");
+        if (pc_advance || redir_busca) falha("BTB: redir_busca com o grupo recusado");
         stop = 0; #1;
-        if (v !== 3'b011 || !pc_advence) falha("BTB: so as 2 primeiras deveriam entrar");
+        if (v !== 3'b011 || !pc_advance) falha("BTB: so as 2 primeiras deveriam entrar");
         if (!redir_busca || alvo_busca !== 10'd200) falha("BTB: redirecionamento da busca");
         @(posedge clk); #1; mei_valid = 0; mei_previu1 = 0; #1;
         if (redir_busca) falha("BTB: redir_busca sem grupo aceito");

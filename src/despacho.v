@@ -1,32 +1,38 @@
-//Despacho com envio fora de ordem
+//==============================================================================
+// Despacho com envio fora de ordem
 //
-//Entrada (em ordem): até 3 instruções por ciclo vindas da MEI entram na fila. Nesse
-//momento cada uma reserva sua posição no ROB (rob_id) e, se for load ou store, no
-//Load ou Store Buffer.
+// Entrada (em ordem): até 3 instruções por ciclo vindas da MEI entram na fila.
+// Nesse momento cada uma reserva sua posição no ROB (rob_id) e, se for load ou
+// store, no Load ou Store Buffer.
+// Se o BTB prevê que um desvio do grupo pula, só entram as instruções até ele,
+// e a busca é redirecionada para o alvo previsto (redir_busca / alvo_busca).
 //
-//Envio (fora de ordem, numa janela de 3): a cada ciclo o despacho pega as 3 instruções
-//mais antigas ainda não enviadas da fila (slot 1 = a mais antiga) e consulta o ROB com
-//o rob_id, o rs1 e o rs2 de cada uma. O ROB responde, no mesmo ciclo, um bit de espera
-//e o valor de cada operando. Um slot pode sair se for válido, se nenhum dos seus
-//operandos estiver em espera e se não houver flush_ok:
-//  - caminho 1 e 2: o primeiro e o segundo slot comum escolhidos;
-//  - caminho 3: o desvio escolhido (BEQ..BGEU, JAL, JALR).
-//Os valores op1/op2 do slot escolhido vão para path*_rs*_data (no Store, op2 é o dado).
-//Um operando que a instrução não usa vai ao ROB com rs = 0.
-//Regras de ordem (aplicadas aos 3 slots, do mais antigo para o mais novo):
-//  - instruções de ULA passam na frente de qualquer outra;
-//  - loads e stores saem em ordem entre si (nenhum passa na frente de outro mais antigo);
-//  - desvios saem em ordem entre si;
-//  - nada passa na frente de uma instrução de parada (ECALL, EBREAK, toda zero).
+// Envio (fora de ordem, numa janela de 3): a cada ciclo o despacho pega as 3
+// instruções mais antigas ainda não enviadas da fila (slot 1 = a mais antiga) e
+// consulta o ROB com o rob_id, o rs1 e o rs2 de cada uma. O ROB responde, no
+// mesmo ciclo, um bit de espera e o valor de cada operando. Um slot pode sair se
+// for válido, se nenhum dos seus operandos estiver em espera e se não houver
+// flush_ok:
+//   - caminho 1 e 2: o primeiro e o segundo slot comum escolhidos;
+//   - caminho 3: o desvio escolhido (BEQ..BGEU, JAL, JALR).
+// Os valores op1/op2 do slot escolhido vão para path*_rs*_data (no Store, op2 é
+// o dado). Um operando que a instrução não usa vai ao ROB com rs = 0.
+// Regras de ordem (aplicadas aos 3 slots, do mais antigo para o mais novo):
+//   - instruções de ULA passam na frente de qualquer outra;
+//   - loads e stores saem em ordem entre si (nenhum passa na frente de outro
+//     mais antigo);
+//   - desvios saem em ordem entre si;
+//   - nada passa na frente de uma instrução de parada (ECALL, EBREAK, toda zero).
 //
-//As posições da fila continuam em ordem de programa. Uma instrução enviada deixa um
-//"buraco" (vivo = 0), e o head avança quando a posição da frente fica vazia.
+// As posições da fila continuam em ordem de programa. Uma instrução enviada deixa
+// um "buraco" (vivo = 0), e o head avança quando a posição da frente fica vazia.
 //
-//Descarte (flush_ok): as instruções mais novas que o desvio B que errou são removidas.
-//A idade é medida pela distância ao head do ROB, como no ROB e nos buffers. No ciclo
-//do descarte nada é enviado nem alocado.
+// Descarte (flush_ok): as instruções mais novas que o desvio B que errou são
+// removidas. A idade é medida pela distância ao head do ROB, como no ROB e nos
+// buffers. No ciclo do descarte nada é enviado nem alocado.
 //
-//Contadores de desempenho: ver o fim do arquivo.
+// Contadores de desempenho: ver o fim do arquivo.
+//==============================================================================
 
 module despacho(
     input wire clk, rst,
@@ -37,21 +43,20 @@ module despacho(
     input  wire [9:0]  mei_pc0, mei_pc1, mei_pc2,
 
     output wire        mei_stop,       //Fila quase cheia
-    output reg         pc_advence,     //O grupo foi aceito: a busca pode avançar
-    output wire [4:0]  ocupacao,       //Posições ocupadas da fila
+    output reg         pc_advance,     //O grupo foi aceito: a busca pode avançar
+    output wire [4:0]  ocupacao,       //Posições ocupadas da fila (lido pelos testbenches)
 
     //Alocação no ROB e nos buffers (na entrada da fila)
     input  wire        stop,           //ROB cheio
-    input  wire [4:0]  Rob_tail,
+    input  wire [4:0]  rob_tail,       //rob_id da próxima alocação no ROB
     input  wire        load_buffer_stop,
     input  wire        store_buffer_stop,
-    input  wire [4:0]  sb_tail, lb_tail,  //Pontos de corte dos buffers
-    output reg  [2:0]  v,
-    output reg  [2:0]  dst1, dst2, dst3,
-    output reg  [4:0]  rd1, rd2, rd3,
-    output reg  [4:0]  rob_id1, rob_id2, rob_id3,
+    output reg  [2:0]  v,              //Slots alocados neste ciclo (001, 011 ou 111)
+    output reg  [2:0]  dst1, dst2, dst3,         //Destino de cada slot (000 banco, 010 Load, 100 Store)
+    output reg  [4:0]  rd1, rd2, rd3,            //Registrador de destino de cada slot
+    output reg  [4:0]  rob_id1, rob_id2, rob_id3,//rob_id reservado para cada slot
 
-    //IVAN FEATURE: Tamanho do acesso (funct3) de cada slot alocado, para os Load/Store Buffers
+    //Tamanho do acesso (funct3) de cada slot alocado, para os Load/Store Buffers
     output reg  [2:0]  funct3_1, funct3_2, funct3_3,
 
     //Consulta de operandos ao ROB: as 3 instruções mais antigas ainda não enviadas
@@ -59,6 +64,7 @@ module despacho(
     output reg  [4:0]  qrid1, qrid2, qrid3,
     output reg  [4:0]  qrs1_1, qrs1_2, qrs1_3,
     output reg  [4:0]  qrs2_1, qrs2_2, qrs2_3,
+
     //Resposta do ROB, no mesmo ciclo (combinacional)
     input  wire        espera1_1, espera1_2, espera1_3,   //operando 1 do slot k ainda não disponível
     input  wire        espera2_1, espera2_2, espera2_3,   //operando 2 do slot k ainda não disponível
@@ -76,12 +82,6 @@ module despacho(
     output reg  [31:0] path1_instr, path2_instr,
     output reg  [9:0]  path1_pc, path2_pc,
     output reg  [4:0]  path1_rob_id, path2_rob_id,
-    output reg         path1_previu, path2_previu,
-    output reg  [9:0]  path1_alvo, path2_alvo,
-    output reg  [4:0]  path1_sb_tail, path2_sb_tail,
-    output reg  [4:0]  path1_lb_tail, path2_lb_tail,
-    output reg  [3:0]  path1_alu_op, path2_alu_op,
-    output reg  [31:0] path1_imm, path2_imm,
     output reg  [31:0] path1_rs1_data, path1_rs2_data,   //Valores dos operandos (vindos do ROB)
     output reg  [31:0] path2_rs1_data, path2_rs2_data,
 
@@ -98,15 +98,13 @@ module despacho(
     output reg  [4:0]  path3_rob_id,
     output reg         path3_previu,
     output reg  [9:0]  path3_alvo,
-    output reg  [4:0]  path3_sb_tail, path3_lb_tail,
-    output reg  [31:0] path3_imm,
     output reg  [31:0] path3_rs1_data, path3_rs2_data,   //Valores dos operandos (vindos do ROB)
 
-    //Sinais enviados pela BTB
+    //Previsão do BTB para cada slot do grupo que chega da MEI
     input wire previu0, previu1, previu2,
     input wire [9:0] alvo0, alvo1, alvo2,
 
-    //Sinais de controle de fluxo
+    //Redirecionamento da busca: o grupo aceito termina em um salto previsto
     output wire       redir_busca,
     output wire [9:0] alvo_busca
 );
@@ -116,12 +114,12 @@ module despacho(
 
     //------------------------------------------------------------------
     //Fila
-    //Layout de cada posição (IVAN FEATURE: sem o campo ordem):
-    // [70] parada [69] desvio [68] memória
-    // [67:63] lb_tail  [62:58] sb_tail  [57:48] alvo  [47] previu
+    //Layout de cada posição:
+    // [71] store  [70:66] rs2  [65:61] rs1  (zerados pelo decodificador se não usados)
+    // [60] parada [59] desvio [58] memória [57:48] alvo [47] previu
     // [46:42] rob_id   [41:32] pc       [31:0] instr
     //------------------------------------------------------------------
-    reg [70:0] buffer [0:15];
+    reg [71:0] buffer [0:15];
     reg [15:0]  vivo;          //posição com instrução ainda não enviada
     //Cópias pequenas dos campos que a seleção da janela e o descarte examinam em todas as
     //posições. Assim a memória da fila só é lida nas 3 posições da janela, o que mantém a
@@ -141,18 +139,19 @@ module despacho(
     wire [4:0] e_rd   [0:2];
     wire       e_desv [0:2];
     wire       e_par  [0:2];
-    wire [2:0] e_f3   [0:2];   //IVAN FEATURE: funct3 de memória de cada slot da entrada
+    wire [2:0] e_f3   [0:2];   //funct3 de memória de cada slot da entrada
+    wire [4:0] e_rs1  [0:2];   //operandos lidos (0 se a instrução não usa)
+    wire [4:0] e_rs2  [0:2];
 
-    //IVAN FEATURE: .mem_funct3 ligado em e_f3
     decoder decE0 (.instr(mei_instr0), .instr_valid(), .parada(e_par[0]), .ilegal(), .desvio(e_desv[0]),
-        .dst(e_dst[0]), .rs1(), .rs2(), .rd(e_rd[0]), .alu_op(), .mem_funct3(e_f3[0]), .imm());
+        .dst(e_dst[0]), .rs1(e_rs1[0]), .rs2(e_rs2[0]), .rd(e_rd[0]), .alu_op(), .mem_funct3(e_f3[0]), .imm());
     decoder decE1 (.instr(mei_instr1), .instr_valid(), .parada(e_par[1]), .ilegal(), .desvio(e_desv[1]),
-        .dst(e_dst[1]), .rs1(), .rs2(), .rd(e_rd[1]), .alu_op(), .mem_funct3(e_f3[1]), .imm());
+        .dst(e_dst[1]), .rs1(e_rs1[1]), .rs2(e_rs2[1]), .rd(e_rd[1]), .alu_op(), .mem_funct3(e_f3[1]), .imm());
     decoder decE2 (.instr(mei_instr2), .instr_valid(), .parada(e_par[2]), .ilegal(), .desvio(e_desv[2]),
-        .dst(e_dst[2]), .rs1(), .rs2(), .rd(e_rd[2]), .alu_op(), .mem_funct3(e_f3[2]), .imm());
+        .dst(e_dst[2]), .rs1(e_rs1[2]), .rs2(e_rs2[2]), .rd(e_rd[2]), .alu_op(), .mem_funct3(e_f3[2]), .imm());
 
     //------------------------------------------------------------------
-    //Pulos previstos pela BTB
+    //Previsão do BTB
     //------------------------------------------------------------------
 
     reg [2:0] ent_valid;     //instruções do grupo que realmente podem entrar
@@ -182,32 +181,31 @@ module despacho(
     //Entrada na fila e alocação
     //------------------------------------------------------------------
     reg [2:0] n_in;
-    reg [4:0] free_slots;
     reg       ent_load, ent_store, accept_in;
     reg [1:0] k_aloc;
     integer   j;
 
     always @* begin
         n_in = {2'b00, ent_valid[0]} + {2'b00, ent_valid[1]} + {2'b00, ent_valid[2]};
-        free_slots = 5'd16 - count;
 
         ent_load  = (ent_valid[0] && e_dst[0] == DST_LOAD)  || (ent_valid[1] && e_dst[1] == DST_LOAD)  ||
                     (ent_valid[2] && e_dst[2] == DST_LOAD);
         ent_store = (ent_valid[0] && e_dst[0] == DST_STORE) || (ent_valid[1] && e_dst[1] == DST_STORE) ||
                     (ent_valid[2] && e_dst[2] == DST_STORE);
 
-        //No ciclo do descarte, o que chega da MEI é do caminho errado
-        accept_in = !mei_stop && (n_in <= free_slots) && !stop && !flush_ok &&
+        //No ciclo do descarte, o que chega da MEI é do caminho errado.
+        //Com a fila abaixo de 14 posições (sem mei_stop), sempre cabe um grupo de 3.
+        accept_in = !mei_stop && !stop && !flush_ok &&
                     !(ent_load && load_buffer_stop) && !(ent_store && store_buffer_stop);
-        pc_advence = accept_in && (n_in != 0);
+        pc_advance = accept_in && (n_in != 0);
 
         v = 3'b000;
         dst1 = DST_REG; dst2 = DST_REG; dst3 = DST_REG;
         rd1 = 5'd0; rd2 = 5'd0; rd3 = 5'd0;
-        rob_id1 = Rob_tail; rob_id2 = Rob_tail + 5'd1; rob_id3 = Rob_tail + 5'd2;
-        funct3_1 = 3'b010; funct3_2 = 3'b010; funct3_3 = 3'b010;  //IVAN FEATURE
+        rob_id1 = rob_tail; rob_id2 = rob_tail + 5'd1; rob_id3 = rob_tail + 5'd2;
+        funct3_1 = 3'b010; funct3_2 = 3'b010; funct3_3 = 3'b010;
 
-        //O k-ésimo válido usa o slot k e o rob_id Rob_tail + k
+        //O k-ésimo válido usa o slot k e o rob_id rob_tail + k
         k_aloc = 2'd0;
         if (accept_in) begin
             for (j = 0; j < 3; j = j + 1) begin
@@ -215,15 +213,15 @@ module despacho(
                     case (k_aloc)
                         2'd0: begin
                             v[0] = 1'b1; dst1 = e_dst[j]; rd1 = e_rd[j];
-                            funct3_1 = e_f3[j];  //IVAN FEATURE
+                            funct3_1 = e_f3[j];
                         end
                         2'd1: begin
                             v[1] = 1'b1; dst2 = e_dst[j]; rd2 = e_rd[j];
-                            funct3_2 = e_f3[j];  //IVAN FEATURE
+                            funct3_2 = e_f3[j];
                         end
                         default: begin
                             v[2] = 1'b1; dst3 = e_dst[j]; rd3 = e_rd[j];
-                            funct3_3 = e_f3[j];  //IVAN FEATURE
+                            funct3_3 = e_f3[j];
                         end
                     endcase
                     k_aloc = k_aloc + 2'd1;
@@ -232,7 +230,7 @@ module despacho(
         end
     end
 
-    assign redir_busca = pc_advence && redir;
+    assign redir_busca = pc_advance && redir;
     assign alvo_busca  = alvo_redir;
 
     //------------------------------------------------------------------
@@ -261,23 +259,9 @@ module despacho(
     end
 
     //Só as 3 posições da janela são lidas da memória da fila
-    wire [70:0] win0 = buffer[w_pos0];
-    wire [70:0] win1 = buffer[w_pos1];
-    wire [70:0] win2 = buffer[w_pos2];
-
-    wire [2:0]  w_dst0, w_dst1, w_dst2;
-    wire [3:0]  w_alu0, w_alu1, w_alu2;
-    wire [31:0] w_imm0, w_imm1, w_imm2;
-    wire [4:0]  w_rs1_0, w_rs1_1, w_rs1_2;   //IVAN FEATURE: rs já zerado pelo decodificador
-    wire [4:0]  w_rs2_0, w_rs2_1, w_rs2_2;   //quando a instrução não usa o operando
-
-    //IVAN FEATURE: .rs1/.rs2 ligados (substituem as funções usa_rs1/usa_rs2)
-    decoder decW0 (.instr(win0[31:0]), .instr_valid(), .parada(), .ilegal(), .desvio(),
-        .dst(w_dst0), .rs1(w_rs1_0), .rs2(w_rs2_0), .rd(), .alu_op(w_alu0), .mem_funct3(), .imm(w_imm0));
-    decoder decW1 (.instr(win1[31:0]), .instr_valid(), .parada(), .ilegal(), .desvio(),
-        .dst(w_dst1), .rs1(w_rs1_1), .rs2(w_rs2_1), .rd(), .alu_op(w_alu1), .mem_funct3(), .imm(w_imm1));
-    decoder decW2 (.instr(win2[31:0]), .instr_valid(), .parada(), .ilegal(), .desvio(),
-        .dst(w_dst2), .rs1(w_rs1_2), .rs2(w_rs2_2), .rd(), .alu_op(w_alu2), .mem_funct3(), .imm(w_imm2));
+    wire [71:0] win0 = buffer[w_pos0];
+    wire [71:0] win1 = buffer[w_pos1];
+    wire [71:0] win2 = buffer[w_pos2];
 
     //------------------------------------------------------------------
     //Consulta ao ROB
@@ -287,14 +271,13 @@ module despacho(
         qrid2  = w_ok[1] ? q_rob[w_pos1*5 +: 5] : 5'd0;
         qrid3  = w_ok[2] ? q_rob[w_pos2*5 +: 5] : 5'd0;
 
-        //IVAN FEATURE: rs vindo do decodificador
-        qrs1_1 = w_ok[0] ? w_rs1_0 : 5'd0;
-        qrs1_2 = w_ok[1] ? w_rs1_1 : 5'd0;
-        qrs1_3 = w_ok[2] ? w_rs1_2 : 5'd0;
+        qrs1_1 = w_ok[0] ? win0[65:61] : 5'd0;
+        qrs1_2 = w_ok[1] ? win1[65:61] : 5'd0;
+        qrs1_3 = w_ok[2] ? win2[65:61] : 5'd0;
 
-        qrs2_1 = w_ok[0] ? w_rs2_0 : 5'd0;
-        qrs2_2 = w_ok[1] ? w_rs2_1 : 5'd0;
-        qrs2_3 = w_ok[2] ? w_rs2_2 : 5'd0;
+        qrs2_1 = w_ok[0] ? win0[70:66] : 5'd0;
+        qrs2_2 = w_ok[1] ? win1[70:66] : 5'd0;
+        qrs2_3 = w_ok[2] ? win2[70:66] : 5'd0;
     end
 
     //Slot pronto: válido, sem operando em espera e fora do ciclo de descarte
@@ -371,57 +354,53 @@ module despacho(
     //------------------------------------------------------------------
     //Saídas para os caminhos
     //------------------------------------------------------------------
-    reg [70:0]  e1, e2, e3;
-    reg [2:0]   d1_dst, d2_dst;
+    reg [71:0]  e1, e2, e3;
 
     always @* begin
         //Caminho 1
         case (s1_k)
-            2'd0: begin e1 = win0; d1_dst = w_dst0; path1_alu_op = w_alu0; path1_imm = w_imm0;
+            2'd0: begin e1 = win0;
                         path1_rs1_data = op1_1; path1_rs2_data = op2_1; end
-            2'd1: begin e1 = win1; d1_dst = w_dst1; path1_alu_op = w_alu1; path1_imm = w_imm1;
+            2'd1: begin e1 = win1;
                         path1_rs1_data = op1_2; path1_rs2_data = op2_2; end
-            default: begin e1 = win2; d1_dst = w_dst2; path1_alu_op = w_alu2; path1_imm = w_imm2;
+            default: begin e1 = win2;
                         path1_rs1_data = op1_3; path1_rs2_data = op2_3; end
         endcase
         //Caminho 2
         case (s2_k)
-            2'd0: begin e2 = win0; d2_dst = w_dst0; path2_alu_op = w_alu0; path2_imm = w_imm0;
+            2'd0: begin e2 = win0;
                         path2_rs1_data = op1_1; path2_rs2_data = op2_1; end
-            2'd1: begin e2 = win1; d2_dst = w_dst1; path2_alu_op = w_alu1; path2_imm = w_imm1;
+            2'd1: begin e2 = win1;
                         path2_rs1_data = op1_2; path2_rs2_data = op2_2; end
-            default: begin e2 = win2; d2_dst = w_dst2; path2_alu_op = w_alu2; path2_imm = w_imm2;
+            default: begin e2 = win2;
                         path2_rs1_data = op1_3; path2_rs2_data = op2_3; end
         endcase
         //Caminho 3
         case (s3_k)
-            2'd0: begin e3 = win0; path3_imm = w_imm0;
+            2'd0: begin e3 = win0;
                         path3_rs1_data = op1_1; path3_rs2_data = op2_1; end
-            2'd1: begin e3 = win1; path3_imm = w_imm1;
+            2'd1: begin e3 = win1;
                         path3_rs1_data = op1_2; path3_rs2_data = op2_2; end
-            default: begin e3 = win2; path3_imm = w_imm2;
+            default: begin e3 = win2;
                         path3_rs1_data = op1_3; path3_rs2_data = op2_3; end
         endcase
 
         path1_valid = s1_ok;
         path1_instr = s1_ok ? e1[31:0] : 32'd0;  path1_pc = e1[41:32];
-        path1_rob_id = e1[46:42];  path1_previu = e1[47];  path1_alvo = e1[57:48];
-        path1_sb_tail = e1[62:58]; path1_lb_tail = e1[67:63];
+        path1_rob_id = e1[46:42];
 
         path2_valid = s2_ok;
         path2_instr = s2_ok ? e2[31:0] : 32'd0;  path2_pc = e2[41:32];
-        path2_rob_id = e2[46:42];  path2_previu = e2[47];  path2_alvo = e2[57:48];
-        path2_sb_tail = e2[62:58]; path2_lb_tail = e2[67:63];
+        path2_rob_id = e2[46:42];
 
         path3_valid = s3_ok;
         path3_instr = s3_ok ? e3[31:0] : 32'd0;  path3_pc = e3[41:32];
         path3_rob_id = e3[46:42];  path3_previu = e3[47];  path3_alvo = e3[57:48];
-        path3_sb_tail = e3[62:58]; path3_lb_tail = e3[67:63];
 
         //Dado do store (op2 do slot) vai ao Store Buffer pelo rob_id
-        store1_valid = s1_ok && (d1_dst == DST_STORE);
+        store1_valid = s1_ok && e1[71];
         store1_rob_id = e1[46:42];  store1_dado = path1_rs2_data;
-        store2_valid = s2_ok && (d2_dst == DST_STORE);
+        store2_valid = s2_ok && e2[71];
         store2_rob_id = e2[46:42];  store2_dado = path2_rs2_data;
     end
 
@@ -453,9 +432,8 @@ module despacho(
     //------------------------------------------------------------------
     reg [15:0] vivo_n;
     reg [4:0]  head_n, tail_n, w;
-    reg [4:0]  sb_corte, lb_corte;
     reg        parou;
-    reg [70:0]  nova;
+    reg [71:0] nova;
     reg [4:0]  n_rem;
     integer    q;
 
@@ -463,7 +441,7 @@ module despacho(
         if (rst) begin
             head <= 5'd0; tail <= 5'd0; vivo <= 16'd0;
             q_par <= 16'd0; q_desv <= 16'd0; q_mem <= 16'd0; q_rob <= 80'd0;
-            for (q = 0; q < 16; q = q + 1) buffer[q] <= 71'd0;
+            for (q = 0; q < 16; q = q + 1) buffer[q] <= 72'd0;
         end else begin
             vivo_n = vivo;
             tail_n = tail;
@@ -483,31 +461,30 @@ module despacho(
                         if (q < n_rem) vivo_n[pos_corte[3:0] + q[3:0]] = 1'b0;
                 end
             end else if (accept_in) begin
-                //Entrada em ordem; loads e stores desta entrada ficam antes do corte das seguintes
+                //Entrada em ordem, a partir do tail
                 w = tail;
-                sb_corte = sb_tail;
-                lb_corte = lb_tail;
                 for (q = 0; q < 3; q = q + 1) begin
                     if (ent_valid[q]) begin
                         case (q)
-                            0: nova = {e_par[0], e_desv[0], (e_dst[0] == DST_LOAD || e_dst[0] == DST_STORE),
-                                       lb_corte, sb_corte, alvo0, previu0, Rob_tail + (w - tail),
+                            0: nova = {(e_dst[0] == DST_STORE), e_rs2[0], e_rs1[0],
+                                       e_par[0], e_desv[0], (e_dst[0] == DST_LOAD || e_dst[0] == DST_STORE),
+                                       alvo0, previu0, rob_tail + (w - tail),
                                        mei_pc0, mei_instr0};
-                            1: nova = {e_par[1], e_desv[1], (e_dst[1] == DST_LOAD || e_dst[1] == DST_STORE),
-                                       lb_corte, sb_corte, alvo1, previu1, Rob_tail + (w - tail),
+                            1: nova = {(e_dst[1] == DST_STORE), e_rs2[1], e_rs1[1],
+                                       e_par[1], e_desv[1], (e_dst[1] == DST_LOAD || e_dst[1] == DST_STORE),
+                                       alvo1, previu1, rob_tail + (w - tail),
                                        mei_pc1, mei_instr1};
-                            default: nova = {e_par[2], e_desv[2], (e_dst[2] == DST_LOAD || e_dst[2] == DST_STORE),
-                                       lb_corte, sb_corte, alvo2, previu2, Rob_tail + (w - tail),
+                            default: nova = {(e_dst[2] == DST_STORE), e_rs2[2], e_rs1[2],
+                                       e_par[2], e_desv[2], (e_dst[2] == DST_LOAD || e_dst[2] == DST_STORE),
+                                       alvo2, previu2, rob_tail + (w - tail),
                                        mei_pc2, mei_instr2};
                         endcase
                         buffer[w[3:0]] <= nova;
-                        q_par[w[3:0]]  <= nova[70];
-                        q_desv[w[3:0]] <= nova[69];
-                        q_mem[w[3:0]]  <= nova[68];
+                        q_par[w[3:0]]  <= nova[60];
+                        q_desv[w[3:0]] <= nova[59];
+                        q_mem[w[3:0]]  <= nova[58];
                         q_rob[w[3:0]*5 +: 5] <= nova[46:42];
                         vivo_n[w[3:0]] = 1'b1;
-                        if (nova[68] && e_dst[q] == DST_STORE) sb_corte = sb_corte + 5'd1;
-                        if (nova[68] && e_dst[q] == DST_LOAD)  lb_corte = lb_corte + 5'd1;
                         w = w + 5'd1;
                     end
                 end
