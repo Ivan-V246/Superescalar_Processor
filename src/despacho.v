@@ -34,7 +34,6 @@ module despacho(
     //Instruções enviadas pela MEI
     input  wire [2:0]  mei_valid,
     input  wire [31:0] mei_instr0, mei_instr1, mei_instr2,
-    input  wire [31:0] mei_ordem0, mei_ordem1, mei_ordem2,
     input  wire [9:0]  mei_pc0, mei_pc1, mei_pc2,
 
     output wire        mei_stop,       //Fila quase cheia
@@ -76,7 +75,6 @@ module despacho(
     input  wire        path1_ready, path2_ready,
     output reg         path1_valid, path2_valid,
     output reg  [31:0] path1_instr, path2_instr,
-    output reg  [31:0] path1_ordem, path2_ordem,
     output reg  [9:0]  path1_pc, path2_pc,
     output reg  [4:0]  path1_rs1_addr, path1_rs2_addr,
     output reg  [4:0]  path2_rs1_addr, path2_rs2_addr,
@@ -99,7 +97,6 @@ module despacho(
     input  wire        path3_ready,
     output reg         path3_valid,
     output reg  [31:0] path3_instr,
-    output reg  [31:0] path3_ordem,
     output reg  [9:0]  path3_pc,
     output reg  [4:0]  path3_rs1_addr, path3_rs2_addr,
     output reg  [4:0]  path3_rob_id,
@@ -125,12 +122,12 @@ module despacho(
 
     //------------------------------------------------------------------
     //Fila
-    //Layout de cada posição:
-    // [102] parada [101] desvio [100] memória
-    // [99:95] lb_tail  [94:90] sb_tail  [89:80] alvo  [79] previu
-    // [78:74] rob_id   [73:64] pc       [63:32] ordem [31:0] instr
+    //Layout de cada posição (IVAN FEATURE: sem o campo ordem):
+    // [70] parada [69] desvio [68] memória
+    // [67:63] lb_tail  [62:58] sb_tail  [57:48] alvo  [47] previu
+    // [46:42] rob_id   [41:32] pc       [31:0] instr
     //------------------------------------------------------------------
-    reg [102:0] buffer [0:15];
+    reg [70:0] buffer [0:15];
     reg [15:0]  vivo;          //posição com instrução ainda não enviada
     //Cópias pequenas dos campos que a seleção da janela e o descarte examinam em todas as
     //posições. Assim a memória da fila só é lida nas 3 posições da janela, o que mantém a
@@ -270,9 +267,9 @@ module despacho(
     end
 
     //Só as 3 posições da janela são lidas da memória da fila
-    wire [102:0] win0 = buffer[w_pos0];
-    wire [102:0] win1 = buffer[w_pos1];
-    wire [102:0] win2 = buffer[w_pos2];
+    wire [70:0] win0 = buffer[w_pos0];
+    wire [70:0] win1 = buffer[w_pos1];
+    wire [70:0] win2 = buffer[w_pos2];
 
     wire [2:0]  w_dst0, w_dst1, w_dst2;
     wire [3:0]  w_alu0, w_alu1, w_alu2;
@@ -380,7 +377,7 @@ module despacho(
     //------------------------------------------------------------------
     //Saídas para os caminhos
     //------------------------------------------------------------------
-    reg [102:0] e1, e2, e3;
+    reg [70:0]  e1, e2, e3;
     reg [2:0]   d1_dst, d2_dst;
     reg [4:0]   r1_rs1, r1_rs2, r2_rs1, r2_rs2, r3_rs1, r3_rs2;
 
@@ -414,28 +411,28 @@ module despacho(
         endcase
 
         path1_valid = s1_ok;
-        path1_instr = s1_ok ? e1[31:0] : 32'd0;  path1_ordem = e1[63:32];  path1_pc = e1[73:64];
-        path1_rob_id = e1[78:74];  path1_previu = e1[79];  path1_alvo = e1[89:80];
-        path1_sb_tail = e1[94:90]; path1_lb_tail = e1[99:95];
+        path1_instr = s1_ok ? e1[31:0] : 32'd0;  path1_pc = e1[41:32];
+        path1_rob_id = e1[46:42];  path1_previu = e1[47];  path1_alvo = e1[57:48];
+        path1_sb_tail = e1[62:58]; path1_lb_tail = e1[67:63];
         path1_rs1_addr = s1_ok ? r1_rs1 : 5'd0;  path1_rs2_addr = s1_ok ? r1_rs2 : 5'd0;
 
         path2_valid = s2_ok;
-        path2_instr = s2_ok ? e2[31:0] : 32'd0;  path2_ordem = e2[63:32];  path2_pc = e2[73:64];
-        path2_rob_id = e2[78:74];  path2_previu = e2[79];  path2_alvo = e2[89:80];
-        path2_sb_tail = e2[94:90]; path2_lb_tail = e2[99:95];
+        path2_instr = s2_ok ? e2[31:0] : 32'd0;  path2_pc = e2[41:32];
+        path2_rob_id = e2[46:42];  path2_previu = e2[47];  path2_alvo = e2[57:48];
+        path2_sb_tail = e2[62:58]; path2_lb_tail = e2[67:63];
         path2_rs1_addr = s2_ok ? r2_rs1 : 5'd0;  path2_rs2_addr = s2_ok ? r2_rs2 : 5'd0;
 
         path3_valid = s3_ok;
-        path3_instr = s3_ok ? e3[31:0] : 32'd0;  path3_ordem = e3[63:32];  path3_pc = e3[73:64];
-        path3_rob_id = e3[78:74];  path3_previu = e3[79];  path3_alvo = e3[89:80];
-        path3_sb_tail = e3[94:90]; path3_lb_tail = e3[99:95];
+        path3_instr = s3_ok ? e3[31:0] : 32'd0;  path3_pc = e3[41:32];
+        path3_rob_id = e3[46:42];  path3_previu = e3[47];  path3_alvo = e3[57:48];
+        path3_sb_tail = e3[62:58]; path3_lb_tail = e3[67:63];
         path3_rs1_addr = s3_ok ? r3_rs1 : 5'd0;  path3_rs2_addr = s3_ok ? r3_rs2 : 5'd0;
 
         //Dado do store (op2 do slot) vai ao Store Buffer pelo rob_id
         store1_valid = s1_ok && (d1_dst == DST_STORE);
-        store1_rob_id = e1[78:74];  store1_dado = path1_rs2_data;
+        store1_rob_id = e1[46:42];  store1_dado = path1_rs2_data;
         store2_valid = s2_ok && (d2_dst == DST_STORE);
-        store2_rob_id = e2[78:74];  store2_dado = path2_rs2_data;
+        store2_rob_id = e2[46:42];  store2_dado = path2_rs2_data;
     end
 
     //------------------------------------------------------------------
@@ -468,7 +465,7 @@ module despacho(
     reg [4:0]  head_n, tail_n, w;
     reg [4:0]  sb_corte, lb_corte;
     reg        parou;
-    reg [102:0] nova;
+    reg [70:0]  nova;
     reg [4:0]  n_rem;
     integer    q;
 
@@ -476,7 +473,7 @@ module despacho(
         if (rst) begin
             head <= 5'd0; tail <= 5'd0; vivo <= 16'd0;
             q_par <= 16'd0; q_desv <= 16'd0; q_mem <= 16'd0; q_rob <= 80'd0;
-            for (q = 0; q < 16; q = q + 1) buffer[q] <= 103'd0;
+            for (q = 0; q < 16; q = q + 1) buffer[q] <= 71'd0;
         end else begin
             vivo_n = vivo;
             tail_n = tail;
@@ -505,22 +502,22 @@ module despacho(
                         case (q)
                             0: nova = {e_par[0], e_desv[0], (e_dst[0] == DST_LOAD || e_dst[0] == DST_STORE),
                                        lb_corte, sb_corte, alvo0, previu0, Rob_tail + (w - tail),
-                                       mei_pc0, mei_ordem0, mei_instr0};
+                                       mei_pc0, mei_instr0};
                             1: nova = {e_par[1], e_desv[1], (e_dst[1] == DST_LOAD || e_dst[1] == DST_STORE),
                                        lb_corte, sb_corte, alvo1, previu1, Rob_tail + (w - tail),
-                                       mei_pc1, mei_ordem1, mei_instr1};
+                                       mei_pc1, mei_instr1};
                             default: nova = {e_par[2], e_desv[2], (e_dst[2] == DST_LOAD || e_dst[2] == DST_STORE),
                                        lb_corte, sb_corte, alvo2, previu2, Rob_tail + (w - tail),
-                                       mei_pc2, mei_ordem2, mei_instr2};
+                                       mei_pc2, mei_instr2};
                         endcase
                         buffer[w[3:0]] <= nova;
-                        q_par[w[3:0]]  <= nova[102];
-                        q_desv[w[3:0]] <= nova[101];
-                        q_mem[w[3:0]]  <= nova[100];
-                        q_rob[w[3:0]*5 +: 5] <= nova[78:74];
+                        q_par[w[3:0]]  <= nova[70];
+                        q_desv[w[3:0]] <= nova[69];
+                        q_mem[w[3:0]]  <= nova[68];
+                        q_rob[w[3:0]*5 +: 5] <= nova[46:42];
                         vivo_n[w[3:0]] = 1'b1;
-                        if (nova[100] && e_dst[q] == DST_STORE) sb_corte = sb_corte + 5'd1;
-                        if (nova[100] && e_dst[q] == DST_LOAD)  lb_corte = lb_corte + 5'd1;
+                        if (nova[68] && e_dst[q] == DST_STORE) sb_corte = sb_corte + 5'd1;
+                        if (nova[68] && e_dst[q] == DST_LOAD)  lb_corte = lb_corte + 5'd1;
                         w = w + 5'd1;
                     end
                 end

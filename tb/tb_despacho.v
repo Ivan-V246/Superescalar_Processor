@@ -47,7 +47,6 @@ module tb_despacho;
     despacho dut (
         .clk(clk), .rst(rst),
         .mei_valid(mei_valid), .mei_instr0(mei_instr0), .mei_instr1(mei_instr1), .mei_instr2(mei_instr2),
-        .mei_ordem0(32'd0), .mei_ordem1(32'd1), .mei_ordem2(32'd2),
         .mei_pc0(mei_pc0), .mei_pc1(mei_pc1), .mei_pc2(mei_pc2),
         .previu0(mei_previu0), .previu1(mei_previu1), .previu2(mei_previu2),
         .alvo0(mei_alvo0), .alvo1(mei_alvo1), .alvo2(mei_alvo2),
@@ -68,7 +67,7 @@ module tb_despacho;
         .flush_ok(flush_ok), .flush_rob_id(flush_rob_id), .rob_head(rob_head),
         .path1_ready(1'b1), .path2_ready(1'b1),
         .path1_valid(p1v), .path2_valid(p2v), .path1_instr(p1i), .path2_instr(p2i),
-        .path1_ordem(), .path2_ordem(), .path1_pc(p1pc), .path2_pc(p2pc),
+        .path1_pc(p1pc), .path2_pc(p2pc),
         .path1_rs1_addr(p1rs1), .path1_rs2_addr(p1rs2), .path2_rs1_addr(p2rs1), .path2_rs2_addr(p2rs2),
         .path1_rob_id(p1rob), .path2_rob_id(p2rob),
         .path1_previu(), .path2_previu(), .path1_alvo(), .path2_alvo(),
@@ -77,7 +76,7 @@ module tb_despacho;
         .path1_rs1_data(p1d1), .path1_rs2_data(p1d2), .path2_rs1_data(p2d1), .path2_rs2_data(p2d2),
         .store1_valid(st1v), .store2_valid(st2v), .store1_rob_id(st1rob), .store2_rob_id(st2rob),
         .store1_dado(st1d), .store2_dado(st2d),
-        .path3_ready(1'b1), .path3_valid(p3v), .path3_instr(p3i), .path3_ordem(), .path3_pc(p3pc),
+        .path3_ready(1'b1), .path3_valid(p3v), .path3_instr(p3i), .path3_pc(p3pc),
         .path3_rs1_addr(p3rs1), .path3_rs2_addr(p3rs2), .path3_rob_id(p3rob),
         .path3_previu(p3prev), .path3_alvo(p3alvo), .path3_sb_tail(), .path3_lb_tail(), .path3_imm(p3imm),
         .path3_rs1_data(p3d1), .path3_rs2_data(p3d2)

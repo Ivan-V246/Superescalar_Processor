@@ -39,9 +39,9 @@ module processador (input clk, input rst);
         end
     end
 
-    wire [63:0] mei_saida0;
-    wire [63:0] mei_saida1;
-    wire [63:0] mei_saida2;
+    wire [31:0] mei_saida0;     //IVAN FEATURE: 32 bits, a largura da MEI (era 64)
+    wire [31:0] mei_saida1;
+    wire [31:0] mei_saida2;
 
     //IVAN FEATURE: PC de cada slot (vem da MEI, junto com a instrução) e previsão
     //de desvio, feita pelo BTB com o PC do grupo que a MEI entrega (mei_pc0)
@@ -147,8 +147,7 @@ module processador (input clk, input rst);
     despacho desp (
         .clk(clk), .rst(rst),
         .mei_valid({3{grupo_valido}}),
-        .mei_instr0(mei_saida0[31:0]), .mei_instr1(mei_saida1[31:0]), .mei_instr2(mei_saida2[31:0]),
-        .mei_ordem0(mei_saida0[63:32]), .mei_ordem1(mei_saida1[63:32]), .mei_ordem2(mei_saida2[63:32]),
+        .mei_instr0(mei_saida0), .mei_instr1(mei_saida1), .mei_instr2(mei_saida2),   //IVAN FEATURE: sem a ordem
         .mei_pc0(mei_pc0), .mei_pc1(mei_pc1), .mei_pc2(mei_pc2),
         .previu0(mei_previu0), .previu1(mei_previu1), .previu2(mei_previu2),   //IVAN FEATURE: portas renomeadas
         .alvo0(mei_alvo0), .alvo1(mei_alvo1), .alvo2(mei_alvo2),
@@ -174,7 +173,7 @@ module processador (input clk, input rst);
         .path1_ready(p1_ready), .path2_ready(p2_ready),
         .path1_valid(p1_valid), .path2_valid(p2_valid),
         .path1_instr(p1_instr), .path2_instr(p2_instr),
-        .path1_ordem(), .path2_ordem(), .path1_pc(p1_pc), .path2_pc(p2_pc),
+        .path1_pc(p1_pc), .path2_pc(p2_pc),   //IVAN FEATURE: sem path*_ordem
         .path1_rs1_addr(p1_rs1), .path1_rs2_addr(p1_rs2),
         .path2_rs1_addr(p2_rs1), .path2_rs2_addr(p2_rs2),
         .path1_rob_id(p1_rob_id), .path2_rob_id(p2_rob_id),
@@ -187,7 +186,7 @@ module processador (input clk, input rst);
         .store1_rob_id(disp_st1_rob_id), .store2_rob_id(disp_st2_rob_id),
         .store1_dado(disp_st1_dado), .store2_dado(disp_st2_dado),
         .path3_ready(p3_ready), .path3_valid(p3_valid), .path3_instr(p3_instr),
-        .path3_ordem(), .path3_pc(p3_pc), .path3_rs1_addr(p3_rs1), .path3_rs2_addr(p3_rs2),
+        .path3_pc(p3_pc), .path3_rs1_addr(p3_rs1), .path3_rs2_addr(p3_rs2),
         .path3_rob_id(p3_rob_id), .path3_previu(p3_previu), .path3_alvo(p3_alvo),
         .path3_sb_tail(), .path3_lb_tail(), .path3_imm(),
         .path3_rs1_data(p3_rs1_val), .path3_rs2_data(p3_rs2_val)   //IVAN FEATURE: operandos do caminho 3 vindos do ROB
