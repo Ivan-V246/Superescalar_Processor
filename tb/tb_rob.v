@@ -379,6 +379,24 @@ initial begin
     checa(U_rob.head === 6'd3, "head = 3");
     checa(op1_1 === 32'd1001 && op2_1 === 32'd1002, "depois do commit, valor do banco");
 
+    // Bypass: o resultado que chega pelo wb no ciclo já responde à consulta
+    // rob 0: x6 | rob 1: Load x8 | rob 2: x7, consulta x6 e x8
+    $display("\n=== TESTE 16: bypass do wb na consulta ===");
+    rst = 1; @(posedge clk); #1; rst = 0;
+    despacha(3'b111, 3'b000,3'b010,3'b000, 5'd6,5'd8,5'd7);   // rob 0,1,2
+    qrid1 = 5'd2; qrs1_1 = 5'd6; qrs2_1 = 5'd8; #1;
+    checa(espera1_1 === 1'b1 && espera2_1 === 1'b1, "sem wb: os dois esperam");
+    wb = 3'b011; rid1 = 5'd0; r1 = 32'd77; rid2 = 5'd1; r2 = 32'h40; #1;
+    checa(espera1_1 === 1'b0 && op1_1 === 32'd77, "wb do produtor no ciclo: sem espera");
+    checa(espera2_1 === 1'b1, "wb do Load (endereco) nao libera");
+    wb = 3'b100; rid3 = 5'd0; r3 = 32'd55; #1;
+    checa(espera1_1 === 1'b0 && op1_1 === 32'd55, "bypass pela porta 3");
+    wb = 3'b000; #1;
+    checa(espera1_1 === 1'b1, "sem o wb, volta a esperar (ainda nao gravado)");
+    writeback(3'b001, 5'd0,5'd0,5'd0, 32'd77,32'd0,32'd0);
+    checa(espera1_1 === 1'b0 && op1_1 === 32'd77, "depois da borda, valor gravado");
+    qrid1 = 5'd0; qrs1_1 = 5'd0; qrs2_1 = 5'd0;
+
     if (erros == 0)
         $display("\nTESTES VERIFICADOS PASSARAM");
     else

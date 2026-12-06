@@ -20,9 +20,10 @@
 //       sem produtor           → espera 0, op = valor do banco (vb)
 //       produtor pronto        → espera 0, op = result do produtor
 //       produtor não pronto    → espera 1 (op sem valor)
-//     A resposta usa o estado do início do ciclo: um resultado que chega no
-//     ciclo só aparece no seguinte. Um produtor que faz commit no ciclo ainda
-//     responde por result; no seguinte, o valor já está no banco.
+//     Bypass: um produtor cujo resultado chega no ciclo pelo wb já responde
+//     com esse valor (exceto o Load, cujo wb traz o endereço: o dado só vale
+//     depois do lb_done, no ciclo seguinte). Um produtor que faz commit no
+//     ciclo ainda responde por result; no seguinte, o valor já está no banco.
 //   - Recuperação: quando o caminho de desvio erra (flush), valida o desvio B
 //     (ainda ocupado?), volta o tail para B+1 e limpa as entradas mais novas.
 //     Repassa flush_ok e rob_head para as outras unidades.
@@ -162,7 +163,7 @@ module rob(
     reg [31:0] c_val [0:5];
     reg        achou, prod_pronto;
     reg [31:0] prod_val;
-    reg [4:0]  pos_c, dist_x;
+    reg [4:0]  prod_pos, pos_c, dist_x;
     integer q, k;
 
     always @(*) begin
@@ -174,7 +175,7 @@ module rob(
         c_rid[5] = qrid3; c_rs[5] = qrs2_3; c_vb[5] = vb2_3;
 
         for (q = 0; q < 6; q = q + 1) begin
-            achou = 1'b0; prod_pronto = 1'b0; prod_val = 32'b0;
+            achou = 1'b0; prod_pronto = 1'b0; prod_val = 32'b0; prod_pos = 5'b0;
             dist_x = c_rid[q] - head[4:0];      // entradas mais antigas que a instrução
             for (k = 0; k < 32; k = k + 1) begin
                 pos_c = head[4:0] + k[4:0];
@@ -182,7 +183,15 @@ module rob(
                     achou       = 1'b1;
                     prod_pronto = ready[pos_c];
                     prod_val    = result[pos_c];
+                    prod_pos    = pos_c;
                 end
+            end
+            // Bypass: produtor não pronto cujo resultado chega neste ciclo pelo wb.
+            // Não vale para o Load, cujo wb traz o endereço (o dado vem pelo lb_done)
+            if (achou && !prod_pronto && dst[prod_pos] != 3'b010) begin
+                if      (wb[0] && rid1 == prod_pos) begin prod_pronto = 1'b1; prod_val = r1; end
+                else if (wb[1] && rid2 == prod_pos) begin prod_pronto = 1'b1; prod_val = r2; end
+                else if (wb[2] && rid3 == prod_pos) begin prod_pronto = 1'b1; prod_val = r3; end
             end
             if (c_rs[q] == 5'd0) begin c_esp[q] = 1'b0;         c_val[q] = 32'b0;   end
             else if (!achou)     begin c_esp[q] = 1'b0;         c_val[q] = c_vb[q]; end

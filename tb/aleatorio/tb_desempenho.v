@@ -13,7 +13,7 @@ module tb_desempenho;
     repeat(2) @(posedge clk); #1 rst=0;
     while (feitas < alvo && ciclos < 20000) begin
       @(negedge clk);
-      feitas = feitas + dut.rob_u.commited;
+      feitas = feitas + dut.rob_u.committed;   //IVAN FEATURE: nome do sinal no ROB
       @(posedge clk); #1;
       ciclos = ciclos + 1;
     end
