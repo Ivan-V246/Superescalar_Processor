@@ -85,7 +85,7 @@ module processador (input clk, input rst);
 
     wire [4:0]  rob_id3;
     wire [31:0] disp_dado1, disp_dado2, disp_dado3;
-    wire [4:0]  commit_rob_id1, commit_rob_id2, commit_rob_id3;
+    //IVAN FEATURE: commit_rob_id1..3 removidos (só serviam ao hazard)
     wire        sb_mem_req, sb_stop;
     wire [31:0] sb_mem_addr, sb_mem_dado;
     wire [31:0] med_saida;
@@ -277,7 +277,6 @@ module processador (input clk, input rst);
         .cdst1(commit_dst1), .cdst2(commit_dst2), .cdst3(commit_dst3),
         .crid1(commit_rd1),  .crid2(commit_rd2),  .crid3(commit_rd3),
         .cr1(commit_r1),     .cr2(commit_r2),     .cr3(commit_r3),
-        .crob_id1(commit_rob_id1), .crob_id2(commit_rob_id2), .crob_id3(commit_rob_id3),
 
         // loads e stores
         .lrid(lrid), .lready(lready), .laddr(laddr),

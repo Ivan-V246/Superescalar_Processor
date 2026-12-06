@@ -12,8 +12,7 @@
 //     Loads: o wb traz o endereço (addr_ready); o Load Buffer lê esse endereço
 //     (lrid/laddr) e, quando termina, entrega o dado (lb_done/lb_dado), que
 //     substitui o endereço em result; só então o Load fica pronto.
-//   - Commit: expõe destino, rd e resultado das instruções que saem (c*), e o
-//     rob_id delas (crob_id*) para o hazard.
+//   - Commit: expõe destino, rd e resultado das instruções que saem (c*).
 //   - Consulta de operandos: o despacho apresenta as 3 instruções mais antigas
 //     da fila (qrid, qrs1, qrs2). Para cada operando, o ROB procura entre head
 //     e qrid-1 o produtor mais recente (escreve rd == rs) e responde:
@@ -80,11 +79,10 @@ module rob(
     output reg  [31:0] op1_1, op1_2, op1_3,          // Valor de rs1
     output reg  [31:0] op2_1, op2_2, op2_3,          // Valor de rs2
 
-    //---- Commit: banco, buffers e hazard (0 quando a instrução não sai) ----
+    //---- Commit: banco e buffers (0 quando a instrução não sai) ----
     output wire [2:0]  cdst1, cdst2, cdst3,          // Destino
     output wire [4:0]  crid1, crid2, crid3,          // Registrador escrito
     output wire [31:0] cr1, cr2, cr3,                // Resultado
-    output wire [4:0]  crob_id1, crob_id2, crob_id3, // rob_id
 
     //---- Recuperação ----
     input  wire        flush,                        // O caminho de desvio errou a previsão
@@ -131,10 +129,6 @@ module rob(
     //Exposição para Load Buffer
     assign lready = addr_ready[lrid];
     assign laddr  = result[lrid];
-
-    assign crob_id1 = c1 ? head[4:0]  : 5'b0;
-    assign crob_id2 = c2 ? head2[4:0] : 5'b0;
-    assign crob_id3 = c3 ? head3[4:0] : 5'b0;
 
     //Sinal de parada caso não haja 3 ou mais espaços no buffer
     assign stop = ((tail - head) > 6'd29);

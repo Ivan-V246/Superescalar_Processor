@@ -21,7 +21,6 @@ reg  [31:0] lb_dado;
 // Saídas do ROB
 wire [2:0]  cdst1, cdst2, cdst3;
 wire [4:0]  crid1, crid2, crid3;
-wire [4:0]  crob_id1, crob_id2, crob_id3;
 wire [31:0] cr1, cr2, cr3;
 wire        stop;
 wire [4:0]  rob_tail;
@@ -50,7 +49,6 @@ rob U_rob (
     .r1(r1), .r2(r2), .r3(r3),
     .cdst1(cdst1), .cdst2(cdst2), .cdst3(cdst3),
     .crid1(crid1), .crid2(crid2), .crid3(crid3),
-    .crob_id1(crob_id1), .crob_id2(crob_id2), .crob_id3(crob_id3),
     .cr1(cr1), .cr2(cr2), .cr3(cr3),
     .lrid(lrid_dummy), .lready(lready), .laddr(laddr),
     .lb_done(lb_done), .lb_rid(lb_rid), .lb_dado(lb_dado),
@@ -125,8 +123,6 @@ task mostra_estado;
             U_rob.tail - U_rob.head, stop, rob_tail);
         $display("  cdst1=%03b cdst2=%03b cdst3=%03b",
             cdst1, cdst2, cdst3);
-        $display("  crob_id1=%0d crob_id2=%0d crob_id3=%0d",
-            crob_id1, crob_id2, crob_id3);
         $display("  cr1=%0d cr2=%0d cr3=%0d", cr1, cr2, cr3);
     end
 endtask
@@ -324,7 +320,7 @@ initial begin
     flush = 1; flush_rob_id = 5'd3;
     #1;
     checa(flush_ok === 1'b1, "flush valido com commit no mesmo ciclo");
-    checa(crob_id1 === 5'd0 && crob_id2 === 5'd1 && crob_id3 === 5'd2, "0, 1 e 2 commitando");
+    checa(cr1 === 32'd10 && cr2 === 32'd11 && cr3 === 32'd12, "0, 1 e 2 commitando");
     @(posedge clk); #1;
     wb = 0; flush = 0;
     checa(U_rob.head === 6'd3, "head avanca pelo commit (3)");
@@ -377,7 +373,7 @@ initial begin
     qrid1 = 5'd3; qrs1_1 = 5'd5; #1;
 
     writeback(3'b001, 5'd0,5'd0,5'd0, 32'd60,32'd0,32'd0);   // rob 0 (x6): 0, 1 e 2 commitam
-    checa(crob_id1 === 5'd0 && crob_id3 === 5'd2, "rob 0, 1 e 2 commitando");
+    checa(crid1 === 5'd6 && crid3 === 5'd5, "rob 0, 1 e 2 commitando");
     checa(espera2_1 === 1'b0 && op2_1 === 32'd60, "produtor commitando ainda responde");
     @(posedge clk); #1;
     checa(U_rob.head === 6'd3, "head = 3");
