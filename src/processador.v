@@ -36,21 +36,8 @@ module processador (input clk, input rst);
                          pc_advance ? pc + 10'd12 : pc;
 
     always @(posedge clk) begin
-        if (rst) begin
-            pc           <= 0;
-            grupo_valido <= 0;
-        end else if (flush_ok) begin
-            pc           <= alvo_desvio;          // redireciona a busca
-            grupo_valido <= 1;
-        end else if (redir_busca) begin           // busca segue o alvo previsto
-            pc           <= alvo_busca;
-            grupo_valido <= 1;
-        end else if (pc_advance) begin
-            pc           <= pc + 12;
-            grupo_valido <= 1;
-        end else begin
-            grupo_valido <= 1;               // a MEI já leu o grupo do pc atual
-        end
+        pc           <= pc_prox;   // pc_prox já tem a prioridade (e o reset)
+        grupo_valido <= !rst;      // a MEI já leu o grupo do pc atual; 0 só depois do reset
     end
 
     wire [31:0] mei_saida0;     // instruções do grupo
@@ -358,7 +345,6 @@ module processador (input clk, input rst);
         .lb_done(lb_done), .lb_rid(lb_rid),
         .lb_dado(lb_dado_pronto),   // dado do Load para o ROB
         .stop(lb_stop),
-        .lb_tail(),                 // não usado no topo
 
         // recuperação de desvio: descarta as entradas mais novas que o desvio
         .flush_ok(flush_ok), .flush_rob_id(rid3), .rob_head(rob_head),

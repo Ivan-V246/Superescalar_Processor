@@ -66,7 +66,6 @@ module load_buffer(
     input  wire        flush_ok,                   // Desvio B errou e ainda está no ROB
     input  wire [4:0]  flush_rob_id,               // rob_id de B
     input  wire [4:0]  rob_head,                   // Head do ROB: referência de idade
-    output wire [4:0]  lb_tail,                    // Tail, ponto de corte guardado pelo despacho
 
     //---- Controle ----
     output wire        stop                        // Buffer quase cheio: o despacho para
@@ -144,8 +143,6 @@ module load_buffer(
     assign lb_dado = dado_lido;
 
     assign stop = (ocupadas_lb > 5'd13);
-
-    assign lb_tail = tail;
 
     integer i;
     always @(posedge clk) begin
