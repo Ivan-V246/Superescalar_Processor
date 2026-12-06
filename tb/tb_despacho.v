@@ -36,7 +36,7 @@ module tb_despacho;
 
     wire        p1v, p2v, p3v;
     wire [31:0] p1i, p2i, p3i, p1imm, p2imm, p3imm;
-    wire [4:0]  p1rob, p2rob, p3rob, p1rs1, p1rs2, p2rs1, p2rs2, p3rs1, p3rs2;
+    wire [4:0]  p1rob, p2rob, p3rob;
     wire [3:0]  p1op, p2op;
     wire [9:0]  p1pc, p2pc, p3pc, p3alvo;
     wire        p3prev;
@@ -55,7 +55,7 @@ module tb_despacho;
         .stop(stop), .Rob_tail(Rob_tail), .load_buffer_stop(load_buffer_stop), .store_buffer_stop(store_buffer_stop),
         .sb_tail(sb_tail), .lb_tail(lb_tail),
         .v(v), .dst1(dst1), .dst2(dst2), .dst3(dst3), .rd1(rd1), .rd2(rd2), .rd3(rd3),
-        .rob_id1(rob_id1), .rob_id2(rob_id2), .rob_id3(rob_id3), .dado1(), .dado2(), .dado3(),
+        .rob_id1(rob_id1), .rob_id2(rob_id2), .rob_id3(rob_id3),
         .funct3_1(), .funct3_2(), .funct3_3(),
         .qrid1(qrid1), .qrid2(qrid2), .qrid3(qrid3),
         .qrs1_1(qrs1_1), .qrs1_2(qrs1_2), .qrs1_3(qrs1_3),
@@ -68,7 +68,6 @@ module tb_despacho;
         .path1_ready(1'b1), .path2_ready(1'b1),
         .path1_valid(p1v), .path2_valid(p2v), .path1_instr(p1i), .path2_instr(p2i),
         .path1_pc(p1pc), .path2_pc(p2pc),
-        .path1_rs1_addr(p1rs1), .path1_rs2_addr(p1rs2), .path2_rs1_addr(p2rs1), .path2_rs2_addr(p2rs2),
         .path1_rob_id(p1rob), .path2_rob_id(p2rob),
         .path1_previu(), .path2_previu(), .path1_alvo(), .path2_alvo(),
         .path1_sb_tail(), .path2_sb_tail(), .path1_lb_tail(), .path2_lb_tail(),
@@ -77,7 +76,7 @@ module tb_despacho;
         .store1_valid(st1v), .store2_valid(st2v), .store1_rob_id(st1rob), .store2_rob_id(st2rob),
         .store1_dado(st1d), .store2_dado(st2d),
         .path3_ready(1'b1), .path3_valid(p3v), .path3_instr(p3i), .path3_pc(p3pc),
-        .path3_rs1_addr(p3rs1), .path3_rs2_addr(p3rs2), .path3_rob_id(p3rob),
+        .path3_rob_id(p3rob),
         .path3_previu(p3prev), .path3_alvo(p3alvo), .path3_sb_tail(), .path3_lb_tail(), .path3_imm(p3imm),
         .path3_rs1_data(p3d1), .path3_rs2_data(p3d2)
     );
@@ -152,7 +151,7 @@ module tb_despacho;
             falha("consulta: qrs");
         //Tudo pronto: ADD e LW nos caminhos 1 e 2, BEQ no 3
         if (!p1v || p1rob !== 0 || !p2v || p2rob !== 1 || !p3v || p3rob !== 2) falha("envio do trio");
-        if (p1rs1 !== 1 || p1rs2 !== 2 || p3rs1 !== 4 || p3rs2 !== 5 || p3imm !== 32'd8) falha("campos enviados");
+        if (p3imm !== 32'd8) falha("campos enviados");
         //Valores dos operandos vindos do ROB, cada um no seu caminho
         if (p1d1 !== 32'h100 || p1d2 !== 32'h200 || p2d1 !== 32'h101 || p3d1 !== 32'h102 || p3d2 !== 32'h202)
             falha("operandos do ROB nos caminhos");

@@ -7,7 +7,8 @@
 //
 //   - Alocação (em ordem, na entrada da fila do despacho): cada Store reserva
 //     uma posição com o seu rob_id e funct3.
-//   - Endereço: chega pelo wb dos caminhos, identificado pelo rob_id.
+//   - Endereço: chega pelo wb dos caminhos 1 e 2 (o caminho 3 só recebe
+//     desvios), identificado pelo rob_id.
 //   - Dado: chega no envio do despacho, também pelo rob_id.
 //   - Commit: o ROB avisa quantos Stores foram commitados (cv), sempre em ordem.
 //   - Escrita: um Store commitado por ciclo vai à MED (que sempre aceita).
@@ -37,10 +38,10 @@ module store_buffer(
     input wire [4:0]  rob_id1, rob_id2, rob_id3,   // Identifica o Store na captura e no flush
     input wire [2:0]  funct3_1, funct3_2, funct3_3,// Tamanho do acesso (sb, sh, sw)
 
-    //---- Endereço: resultado dos caminhos ----
-    input wire [2:0]  wb,                          // Resultado válido em cada porta
-    input wire [4:0]  rid1, rid2, rid3,            // rob_id do resultado
-    input wire [31:0] r1, r2, r3,                  // Resultado (endereço, no caso do Store)
+    //---- Endereço: resultado dos caminhos 1 e 2 ----
+    input wire [1:0]  wb,                          // Resultado válido em cada porta
+    input wire [4:0]  rid1, rid2,                  // rob_id do resultado
+    input wire [31:0] r1, r2,                      // Resultado (endereço, no caso do Store)
 
     //---- Dado: envio do despacho ----
     input wire        store1_valid, store2_valid,  // Dado de um Store enviado
@@ -277,9 +278,6 @@ module store_buffer(
 
                     if (wb[1] && rid2 == rob_id[i]) begin
                         addr[i] <= r2; addr_ok[i] <= 1'b1; end
-
-                    if (wb[2] && rid3 == rob_id[i]) begin
-                        addr[i] <= r3; addr_ok[i] <= 1'b1; end
 
                     //Captura do dado enviado pelo despacho
                     if (store1_valid && store1_rob_id == rob_id[i]) begin

@@ -7,9 +7,9 @@ reg [2:0]  dst1, dst2, dst3;
 reg [4:0]  rob_id1, rob_id2, rob_id3;
 reg [31:0] dado1, dado2, dado3;
 
-reg [2:0]  wb;
-reg [4:0]  rid1, rid2, rid3;
-reg [31:0] r1, r2, r3;
+reg [1:0]  wb;              // Caminhos 1 e 2 (o caminho 3 só recebe desvios)
+reg [4:0]  rid1, rid2;
+reg [31:0] r1, r2;
 
 reg [2:0]  cv;
 
@@ -47,8 +47,8 @@ store_buffer U_sb (
     .dst1(dst1), .dst2(dst2), .dst3(dst3),
     .rob_id1(rob_id1), .rob_id2(rob_id2), .rob_id3(rob_id3),
     .wb(wb),
-    .rid1(rid1), .rid2(rid2), .rid3(rid3),
-    .r1(r1), .r2(r2), .r3(r3),
+    .rid1(rid1), .rid2(rid2),
+    .r1(r1), .r2(r2),
     //IVAN FEATURE
     .store1_valid(store1_valid), .store2_valid(store2_valid),
     .store1_rob_id(store1_rob_id), .store2_rob_id(store2_rob_id),
@@ -132,16 +132,22 @@ task despacha;
     end
 endtask
 
-// Caminhos entregando o endereço dos Stores
+// Caminhos entregando o endereço dos Stores. Há só 2 portas (caminhos 1 e 2):
+// o 3º endereço, se houver, chega pela porta 1 no ciclo seguinte
 task resolve;
     input [2:0]  _wb;
     input [4:0]  _rid1, _rid2, _rid3;
     input [31:0] _r1, _r2, _r3;
     begin
-        wb = _wb; rid1 = _rid1; rid2 = _rid2; rid3 = _rid3;
-        r1 = _r1; r2 = _r2; r3 = _r3;
+        wb = _wb[1:0]; rid1 = _rid1; rid2 = _rid2;
+        r1 = _r1; r2 = _r2;
         @(posedge clk); #1;
-        wb = 3'b0;
+        wb = 2'b0;
+        if (_wb[2]) begin
+            wb = 2'b01; rid1 = _rid3; r1 = _r3;
+            @(posedge clk); #1;
+            wb = 2'b0;
+        end
     end
 endtask
 
@@ -246,7 +252,7 @@ initial begin
     v = 3'b0; {dst1,dst2,dst3} = 9'b0;
     {rob_id1,rob_id2,rob_id3} = 15'b0;
     {dado1,dado2,dado3} = 96'b0;
-    wb = 3'b0; {rid1,rid2,rid3} = 15'b0; {r1,r2,r3} = 96'b0;
+    wb = 2'b0; {rid1,rid2} = 10'b0; {r1,r2} = 64'b0;
     cv = 3'b0;
     q_idade = 5'd0; q_addr = 32'd0;
     flush_ok = 1'b0; flush_rob_id = 5'd0; rob_head = 5'd0;  //IVAN FEATURE

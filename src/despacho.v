@@ -50,7 +50,6 @@ module despacho(
     output reg  [2:0]  dst1, dst2, dst3,
     output reg  [4:0]  rd1, rd2, rd3,
     output reg  [4:0]  rob_id1, rob_id2, rob_id3,
-    output wire [31:0] dado1, dado2, dado3,   //Não usados (o dado do store vai no envio)
 
     //IVAN FEATURE: Tamanho do acesso (funct3) de cada slot alocado, para os Load/Store Buffers
     output reg  [2:0]  funct3_1, funct3_2, funct3_3,
@@ -76,8 +75,6 @@ module despacho(
     output reg         path1_valid, path2_valid,
     output reg  [31:0] path1_instr, path2_instr,
     output reg  [9:0]  path1_pc, path2_pc,
-    output reg  [4:0]  path1_rs1_addr, path1_rs2_addr,
-    output reg  [4:0]  path2_rs1_addr, path2_rs2_addr,
     output reg  [4:0]  path1_rob_id, path2_rob_id,
     output reg         path1_previu, path2_previu,
     output reg  [9:0]  path1_alvo, path2_alvo,
@@ -98,7 +95,6 @@ module despacho(
     output reg         path3_valid,
     output reg  [31:0] path3_instr,
     output reg  [9:0]  path3_pc,
-    output reg  [4:0]  path3_rs1_addr, path3_rs2_addr,
     output reg  [4:0]  path3_rob_id,
     output reg         path3_previu,
     output reg  [9:0]  path3_alvo,
@@ -117,8 +113,6 @@ module despacho(
     localparam [2:0] DST_REG   = 3'b000;
     localparam [2:0] DST_LOAD  = 3'b010;
     localparam [2:0] DST_STORE = 3'b100;
-
-    assign dado1 = 32'd0; assign dado2 = 32'd0; assign dado3 = 32'd0;
 
     //------------------------------------------------------------------
     //Fila
@@ -379,54 +373,50 @@ module despacho(
     //------------------------------------------------------------------
     reg [70:0]  e1, e2, e3;
     reg [2:0]   d1_dst, d2_dst;
-    reg [4:0]   r1_rs1, r1_rs2, r2_rs1, r2_rs2, r3_rs1, r3_rs2;
 
     always @* begin
         //Caminho 1
         case (s1_k)
             2'd0: begin e1 = win0; d1_dst = w_dst0; path1_alu_op = w_alu0; path1_imm = w_imm0;
-                        r1_rs1 = qrs1_1; r1_rs2 = qrs2_1; path1_rs1_data = op1_1; path1_rs2_data = op2_1; end
+                        path1_rs1_data = op1_1; path1_rs2_data = op2_1; end
             2'd1: begin e1 = win1; d1_dst = w_dst1; path1_alu_op = w_alu1; path1_imm = w_imm1;
-                        r1_rs1 = qrs1_2; r1_rs2 = qrs2_2; path1_rs1_data = op1_2; path1_rs2_data = op2_2; end
+                        path1_rs1_data = op1_2; path1_rs2_data = op2_2; end
             default: begin e1 = win2; d1_dst = w_dst2; path1_alu_op = w_alu2; path1_imm = w_imm2;
-                        r1_rs1 = qrs1_3; r1_rs2 = qrs2_3; path1_rs1_data = op1_3; path1_rs2_data = op2_3; end
+                        path1_rs1_data = op1_3; path1_rs2_data = op2_3; end
         endcase
         //Caminho 2
         case (s2_k)
             2'd0: begin e2 = win0; d2_dst = w_dst0; path2_alu_op = w_alu0; path2_imm = w_imm0;
-                        r2_rs1 = qrs1_1; r2_rs2 = qrs2_1; path2_rs1_data = op1_1; path2_rs2_data = op2_1; end
+                        path2_rs1_data = op1_1; path2_rs2_data = op2_1; end
             2'd1: begin e2 = win1; d2_dst = w_dst1; path2_alu_op = w_alu1; path2_imm = w_imm1;
-                        r2_rs1 = qrs1_2; r2_rs2 = qrs2_2; path2_rs1_data = op1_2; path2_rs2_data = op2_2; end
+                        path2_rs1_data = op1_2; path2_rs2_data = op2_2; end
             default: begin e2 = win2; d2_dst = w_dst2; path2_alu_op = w_alu2; path2_imm = w_imm2;
-                        r2_rs1 = qrs1_3; r2_rs2 = qrs2_3; path2_rs1_data = op1_3; path2_rs2_data = op2_3; end
+                        path2_rs1_data = op1_3; path2_rs2_data = op2_3; end
         endcase
         //Caminho 3
         case (s3_k)
             2'd0: begin e3 = win0; path3_imm = w_imm0;
-                        r3_rs1 = qrs1_1; r3_rs2 = qrs2_1; path3_rs1_data = op1_1; path3_rs2_data = op2_1; end
+                        path3_rs1_data = op1_1; path3_rs2_data = op2_1; end
             2'd1: begin e3 = win1; path3_imm = w_imm1;
-                        r3_rs1 = qrs1_2; r3_rs2 = qrs2_2; path3_rs1_data = op1_2; path3_rs2_data = op2_2; end
+                        path3_rs1_data = op1_2; path3_rs2_data = op2_2; end
             default: begin e3 = win2; path3_imm = w_imm2;
-                        r3_rs1 = qrs1_3; r3_rs2 = qrs2_3; path3_rs1_data = op1_3; path3_rs2_data = op2_3; end
+                        path3_rs1_data = op1_3; path3_rs2_data = op2_3; end
         endcase
 
         path1_valid = s1_ok;
         path1_instr = s1_ok ? e1[31:0] : 32'd0;  path1_pc = e1[41:32];
         path1_rob_id = e1[46:42];  path1_previu = e1[47];  path1_alvo = e1[57:48];
         path1_sb_tail = e1[62:58]; path1_lb_tail = e1[67:63];
-        path1_rs1_addr = s1_ok ? r1_rs1 : 5'd0;  path1_rs2_addr = s1_ok ? r1_rs2 : 5'd0;
 
         path2_valid = s2_ok;
         path2_instr = s2_ok ? e2[31:0] : 32'd0;  path2_pc = e2[41:32];
         path2_rob_id = e2[46:42];  path2_previu = e2[47];  path2_alvo = e2[57:48];
         path2_sb_tail = e2[62:58]; path2_lb_tail = e2[67:63];
-        path2_rs1_addr = s2_ok ? r2_rs1 : 5'd0;  path2_rs2_addr = s2_ok ? r2_rs2 : 5'd0;
 
         path3_valid = s3_ok;
         path3_instr = s3_ok ? e3[31:0] : 32'd0;  path3_pc = e3[41:32];
         path3_rob_id = e3[46:42];  path3_previu = e3[47];  path3_alvo = e3[57:48];
         path3_sb_tail = e3[62:58]; path3_lb_tail = e3[67:63];
-        path3_rs1_addr = s3_ok ? r3_rs1 : 5'd0;  path3_rs2_addr = s3_ok ? r3_rs2 : 5'd0;
 
         //Dado do store (op2 do slot) vai ao Store Buffer pelo rob_id
         store1_valid = s1_ok && (d1_dst == DST_STORE);

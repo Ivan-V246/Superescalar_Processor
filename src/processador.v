@@ -63,8 +63,6 @@ module processador (input clk, input rst);
     // ---- fios entre despacho, banco e caminhos ----
     wire        p1_valid, p2_valid;          // despacho → caminho: "tem instrução"
     wire [31:0] p1_instr, p2_instr;          // despacho → caminho: a instrução
-    wire [4:0]  p1_rs1, p1_rs2;              // despacho → banco: números dos registradores
-    wire [4:0]  p2_rs1, p2_rs2;
     wire [31:0] p1_rs1_val, p1_rs2_val;      // banco → caminho e despacho: valores lidos
     wire [31:0] p2_rs1_val, p2_rs2_val;
     wire        p1_ready, p2_ready;          // caminho → despacho: "estou livre"
@@ -91,7 +89,6 @@ module processador (input clk, input rst);
     wire [31:0] commit_r1,   commit_r2,   commit_r3;
 
     wire [4:0]  rob_id3;
-    wire [31:0] disp_dado1, disp_dado2, disp_dado3;
     //IVAN FEATURE: commit_rob_id1..3 removidos (só serviam ao hazard)
     wire        sb_mem_req, sb_stop;
     wire [31:0] sb_mem_addr, sb_mem_dado;
@@ -139,7 +136,7 @@ module processador (input clk, input rst);
     wire        p3_valid, p3_ready, p3_previu;
     wire [31:0] p3_instr, p3_rs1_val, p3_rs2_val;
     wire [9:0]  p3_pc, p3_alvo;
-    wire [4:0]  p3_rs1, p3_rs2, p3_rob_id;
+    wire [4:0]  p3_rob_id;
     wire        wb3; wire [4:0] rid3; wire [31:0] r3;
     wire        d_errou, d_tomado;   //IVAN FEATURE: sem d_resolvido (igual ao wb3)
     wire [4:0]  rob_head;
@@ -159,7 +156,6 @@ module processador (input clk, input rst);
         .v(disp_v), .dst1(disp_dst1), .dst2(disp_dst2), .dst3(disp_dst3),
         .rd1(disp_rd1), .rd2(disp_rd2), .rd3(disp_rd3),
         .rob_id1(rob_id1), .rob_id2(rob_id2), .rob_id3(rob_id3),
-        .dado1(disp_dado1), .dado2(disp_dado2), .dado3(disp_dado3),
         .funct3_1(disp_f3_1), .funct3_2(disp_f3_2), .funct3_3(disp_f3_3),  //IVAN FEATURE
         //IVAN FEATURE: consulta de operandos ao ROB
         .qrid1(qrid1), .qrid2(qrid2), .qrid3(qrid3),
@@ -173,9 +169,7 @@ module processador (input clk, input rst);
         .path1_ready(p1_ready), .path2_ready(p2_ready),
         .path1_valid(p1_valid), .path2_valid(p2_valid),
         .path1_instr(p1_instr), .path2_instr(p2_instr),
-        .path1_pc(p1_pc), .path2_pc(p2_pc),   //IVAN FEATURE: sem path*_ordem
-        .path1_rs1_addr(p1_rs1), .path1_rs2_addr(p1_rs2),
-        .path2_rs1_addr(p2_rs1), .path2_rs2_addr(p2_rs2),
+        .path1_pc(p1_pc), .path2_pc(p2_pc),   //IVAN FEATURE: sem path*_ordem, path*_rs*_addr e dado1..3
         .path1_rob_id(p1_rob_id), .path2_rob_id(p2_rob_id),
         .path1_previu(), .path2_previu(), .path1_alvo(), .path2_alvo(),
         .path1_sb_tail(), .path2_sb_tail(), .path1_lb_tail(), .path2_lb_tail(),
@@ -186,7 +180,7 @@ module processador (input clk, input rst);
         .store1_rob_id(disp_st1_rob_id), .store2_rob_id(disp_st2_rob_id),
         .store1_dado(disp_st1_dado), .store2_dado(disp_st2_dado),
         .path3_ready(p3_ready), .path3_valid(p3_valid), .path3_instr(p3_instr),
-        .path3_pc(p3_pc), .path3_rs1_addr(p3_rs1), .path3_rs2_addr(p3_rs2),
+        .path3_pc(p3_pc),
         .path3_rob_id(p3_rob_id), .path3_previu(p3_previu), .path3_alvo(p3_alvo),
         .path3_sb_tail(), .path3_lb_tail(), .path3_imm(),
         .path3_rs1_data(p3_rs1_val), .path3_rs2_data(p3_rs2_val)   //IVAN FEATURE: operandos do caminho 3 vindos do ROB
@@ -324,10 +318,10 @@ module processador (input clk, input rst);
         .v(disp_v),
         .dst1(disp_dst1), .dst2(disp_dst2), .dst3(disp_dst3),
         .rob_id1(rob_id1), .rob_id2(rob_id2), .rob_id3(rob_id3),
-        // endereços, vindos dos caminhos
-        .wb({1'b0, wb2, wb1}),
-        .rid1(rid1), .rid2(rid2), .rid3(5'd0),
-        .r1(r1),     .r2(r2),     .r3(32'd0),
+        // endereços, vindos dos caminhos 1 e 2 (IVAN FEATURE: sem a porta 3, que era ligada em 0)
+        .wb({wb2, wb1}),
+        .rid1(rid1), .rid2(rid2),
+        .r1(r1),     .r2(r2),
         //IVAN FEATURE: dado do Store, vindo do envio
         .store1_valid(disp_st1_valid),   .store2_valid(disp_st2_valid),
         .store1_rob_id(disp_st1_rob_id), .store2_rob_id(disp_st2_rob_id),
