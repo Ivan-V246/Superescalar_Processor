@@ -1,12 +1,26 @@
-// Topo com o despacho fora de ordem, o caminho de desvio (caminho 3) e a recuperação
-// de desvio ligada em todas as unidades (PEDRO).
-// IVAN FEATURE: as dependências são resolvidas pela consulta de operandos ao ROB
-// (no lugar da unidade de hazard/forwarding).
+//==============================================================================
+// Processador superescalar RV32I (topo)
 //
-// Busca sem bolha: a MEI recebe o próximo PC (pc_prox) em vez do atual. Como a MEI é
-// registrada, a saída dela passa a corresponder sempre ao PC do ciclo, e o grupo fica
-// válido em todo ciclo: até 3 instruções por ciclo, em vez de 3 a cada 2.
-// No descarte, pc_prox já é o alvo do desvio, então o grupo certo chega no ciclo seguinte.
+// Liga as unidades:
+//   - Busca: MEI entrega 3 instruções por ciclo; o BTB prevê os desvios do grupo.
+//   - Despacho: fila com alocação em ordem (ROB, Load e Store Buffers) e envio
+//     fora de ordem para os caminhos 1 e 2 (comuns) e 3 (desvios).
+//   - Dependências: o despacho consulta o ROB, que devolve o valor de cada
+//     operando (banco ou resultado do produtor) ou manda esperar.
+//   - ROB: commit em ordem de até 3 instruções por ciclo no banco.
+//   - Memória: Loads e Stores passam pelos buffers; o Store só escreve na MED
+//     no commit. O Store tem prioridade sobre o Load no acesso à MED.
+//   - Recuperação: um desvio previsto errado (caminho 3) dispara o flush, que
+//     descarta o que é mais novo que ele no ROB, no despacho e nos buffers.
+//
+// Busca sem bolha: a MEI recebe o próximo PC (pc_prox) em vez do atual. Como a
+// MEI é registrada, a saída dela passa a corresponder sempre ao PC do ciclo, e o
+// grupo fica válido em todo ciclo: até 3 instruções por ciclo, em vez de 3 a
+// cada 2. No descarte, pc_prox já é o alvo do desvio, então o grupo certo chega
+// no ciclo seguinte.
+// Prioridade do próximo PC: reset > flush (alvo real) > salto previsto pelo BTB
+// (alvo previsto) > grupo aceito (pc + 12) > mesmo pc.
+//==============================================================================
 module processador (input clk, input rst);
 
     // ---- pc e controle da busca ----
@@ -14,12 +28,12 @@ module processador (input clk, input rst);
     reg        grupo_valido;
     wire       flush_ok;
     wire [9:0] alvo_desvio;
-    wire       pc_advence;      // vem do despacho
-    //IVAN FEATURE: salto previsto pelo BTB (o despacho aceitou um grupo que termina nele)
+    wire       pc_advance;      // vem do despacho
+    // salto previsto pelo BTB (o despacho aceitou um grupo que termina nele)
     wire       redir_busca;
     wire [9:0] alvo_busca;
     wire [9:0] pc_prox = rst ? 10'd0 : flush_ok ? alvo_desvio : redir_busca ? alvo_busca :
-                         pc_advence ? pc + 10'd12 : pc;
+                         pc_advance ? pc + 10'd12 : pc;
 
     always @(posedge clk) begin
         if (rst) begin
@@ -28,10 +42,10 @@ module processador (input clk, input rst);
         end else if (flush_ok) begin
             pc           <= alvo_desvio;          // redireciona a busca
             grupo_valido <= 1;
-        end else if (redir_busca) begin           //IVAN FEATURE: busca segue o alvo previsto
+        end else if (redir_busca) begin           // busca segue o alvo previsto
             pc           <= alvo_busca;
             grupo_valido <= 1;
-        end else if (pc_advence) begin
+        end else if (pc_advance) begin
             pc           <= pc + 12;
             grupo_valido <= 1;
         end else begin
@@ -39,12 +53,12 @@ module processador (input clk, input rst);
         end
     end
 
-    wire [31:0] mei_saida0;     //IVAN FEATURE: 32 bits, a largura da MEI (era 64)
+    wire [31:0] mei_saida0;     // instruções do grupo
     wire [31:0] mei_saida1;
     wire [31:0] mei_saida2;
 
-    //IVAN FEATURE: PC de cada slot (vem da MEI, junto com a instrução) e previsão
-    //de desvio, feita pelo BTB com o PC do grupo que a MEI entrega (mei_pc0)
+    // PC de cada slot (vem da MEI, junto com a instrução) e previsão de desvio,
+    // feita pelo BTB com o PC do grupo que a MEI entrega (mei_pc0)
     wire [9:0] mei_pc0, mei_pc1, mei_pc2;
     wire       mei_previu0, mei_previu1, mei_previu2;
     wire [9:0] mei_alvo0, mei_alvo1, mei_alvo2;
@@ -57,17 +71,17 @@ module processador (input clk, input rst);
         .saida0(mei_saida0),
         .saida1(mei_saida1),
         .saida2(mei_saida2),
-        .pc0(mei_pc0), .pc1(mei_pc1), .pc2(mei_pc2)   //IVAN FEATURE
+        .pc0(mei_pc0), .pc1(mei_pc1), .pc2(mei_pc2)
     );
 
-    // ---- fios entre despacho, banco e caminhos ----
+    // ---- fios entre despacho e caminhos ----
     wire        p1_valid, p2_valid;          // despacho → caminho: "tem instrução"
     wire [31:0] p1_instr, p2_instr;          // despacho → caminho: a instrução
-    wire [31:0] p1_rs1_val, p1_rs2_val;      // banco → caminho e despacho: valores lidos
+    wire [31:0] p1_rs1_val, p1_rs2_val;      // despacho → caminho: operandos (vindos do ROB)
     wire [31:0] p2_rs1_val, p2_rs2_val;
     wire        p1_ready, p2_ready;          // caminho → despacho: "estou livre"
     wire [9:0]  p1_pc, p2_pc;                // despacho → caminho: PC da instrução (AUIPC)
-    wire [4:0]  rob_id1, rob_id2;            // despacho → caminho: posição no ROB
+    wire [4:0]  rob_id1, rob_id2, rob_id3;   // despacho → buffers: rob_id reservado na alocação
 
     // saídas dos caminhos
     wire        wb1, wb2;                    // "terminei"
@@ -88,8 +102,7 @@ module processador (input clk, input rst);
     wire [4:0]  commit_rd1,  commit_rd2,  commit_rd3;
     wire [31:0] commit_r1,   commit_r2,   commit_r3;
 
-    wire [4:0]  rob_id3;
-    //IVAN FEATURE: commit_rob_id1..3 removidos (só serviam ao hazard)
+    // ---- Store e Load Buffers, MED ----
     wire        sb_mem_req, sb_stop;
     wire [31:0] sb_mem_addr, sb_mem_dado;
     wire [31:0] med_saida;
@@ -107,21 +120,20 @@ module processador (input clk, input rst);
     wire        load_grant;
     wire [31:0] wdado1, wdado2, wdado3;
 
-    //IVAN FEATURE: Alocação na entrada da fila e envio com o rob_id reservado
-    wire [4:0]  p1_rob_id, p2_rob_id;            // despacho → caminho: rob_id reservado na alocação
-    wire [4:0]  lb_tail;                         // load buffer → despacho: ponto de corte
+    // ---- envio com o rob_id reservado ----
+    wire [4:0]  p1_rob_id, p2_rob_id;            // despacho → caminho: rob_id da instrução enviada
     wire        disp_st1_valid, disp_st2_valid;  // despacho → store buffer: dado do Store no envio
     wire [4:0]  disp_st1_rob_id, disp_st2_rob_id;
     wire [31:0] disp_st1_dado, disp_st2_dado;
 
-    //IVAN FEATURE: Tamanho dos acessos à memória (funct3)
+    // ---- tamanho dos acessos à memória (funct3) ----
     wire [2:0]  disp_f3_1, disp_f3_2, disp_f3_3;    // despacho → buffers: funct3 na alocação
     wire [2:0]  lb_q_funct3;                         // load buffer → store buffer: consulta
     wire [2:0]  lb_mem_funct3, sb_mem_funct3;        // buffers → MED
 
-    wire [31:0] lb_dado_pronto;                       //IVAN FEATURE: load buffer -> ROB: dado do Load que terminou
+    wire [31:0] lb_dado_pronto;                       // load buffer -> ROB: dado do Load que terminou
 
-    //IVAN FEATURE: Consulta de operandos ao ROB (substitui a unidade de hazard)
+    // ---- consulta de operandos ao ROB ----
     wire [4:0]  qrid1, qrid2, qrid3;                  //despacho -> ROB: as 3 mais antigas da fila
     wire [4:0]  qrs1_1, qrs1_2, qrs1_3;               //despacho -> ROB e banco: rs1 (0 se não usa)
     wire [4:0]  qrs2_1, qrs2_2, qrs2_3;               //despacho -> ROB e banco: rs2 (0 se não usa)
@@ -132,32 +144,32 @@ module processador (input clk, input rst);
     wire [31:0] op1_1, op1_2, op1_3;                  //ROB -> despacho: valor de rs1
     wire [31:0] op2_1, op2_2, op2_3;                  //ROB -> despacho: valor de rs2
 
-    // ---- despacho ----
+    // ---- caminho 3 e recuperação ----
     wire        p3_valid, p3_ready, p3_previu;
     wire [31:0] p3_instr, p3_rs1_val, p3_rs2_val;
     wire [9:0]  p3_pc, p3_alvo;
     wire [4:0]  p3_rob_id;
     wire        wb3; wire [4:0] rid3; wire [31:0] r3;
-    wire        d_errou, d_tomado;   //IVAN FEATURE: sem d_resolvido (igual ao wb3)
+    wire        d_errou, d_tomado;   // previsão errada; desvio pulou
     wire [4:0]  rob_head;
 
+    // ---- despacho ----
     despacho desp (
         .clk(clk), .rst(rst),
         .mei_valid({3{grupo_valido}}),
-        .mei_instr0(mei_saida0), .mei_instr1(mei_saida1), .mei_instr2(mei_saida2),   //IVAN FEATURE: sem a ordem
+        .mei_instr0(mei_saida0), .mei_instr1(mei_saida1), .mei_instr2(mei_saida2),
         .mei_pc0(mei_pc0), .mei_pc1(mei_pc1), .mei_pc2(mei_pc2),
-        .previu0(mei_previu0), .previu1(mei_previu1), .previu2(mei_previu2),   //IVAN FEATURE: portas renomeadas
+        .previu0(mei_previu0), .previu1(mei_previu1), .previu2(mei_previu2),
         .alvo0(mei_alvo0), .alvo1(mei_alvo1), .alvo2(mei_alvo2),
-        .redir_busca(redir_busca), .alvo_busca(alvo_busca),   //IVAN FEATURE: salto previsto
-        .mei_stop(), .pc_advence(pc_advence), .ocupacao(),
-        .stop(rob_stop), .Rob_tail(rob_tail),
+        .redir_busca(redir_busca), .alvo_busca(alvo_busca),   // salto previsto
+        .mei_stop(), .pc_advance(pc_advance), .ocupacao(),
+        .stop(rob_stop), .rob_tail(rob_tail),
         .load_buffer_stop(lb_stop), .store_buffer_stop(sb_stop),
-        .sb_tail(sb_tail), .lb_tail(lb_tail),
         .v(disp_v), .dst1(disp_dst1), .dst2(disp_dst2), .dst3(disp_dst3),
         .rd1(disp_rd1), .rd2(disp_rd2), .rd3(disp_rd3),
         .rob_id1(rob_id1), .rob_id2(rob_id2), .rob_id3(rob_id3),
-        .funct3_1(disp_f3_1), .funct3_2(disp_f3_2), .funct3_3(disp_f3_3),  //IVAN FEATURE
-        //IVAN FEATURE: consulta de operandos ao ROB
+        .funct3_1(disp_f3_1), .funct3_2(disp_f3_2), .funct3_3(disp_f3_3),
+        // consulta de operandos ao ROB
         .qrid1(qrid1), .qrid2(qrid2), .qrid3(qrid3),
         .qrs1_1(qrs1_1), .qrs1_2(qrs1_2), .qrs1_3(qrs1_3),
         .qrs2_1(qrs2_1), .qrs2_2(qrs2_2), .qrs2_3(qrs2_3),
@@ -169,11 +181,8 @@ module processador (input clk, input rst);
         .path1_ready(p1_ready), .path2_ready(p2_ready),
         .path1_valid(p1_valid), .path2_valid(p2_valid),
         .path1_instr(p1_instr), .path2_instr(p2_instr),
-        .path1_pc(p1_pc), .path2_pc(p2_pc),   //IVAN FEATURE: sem path*_ordem, path*_rs*_addr e dado1..3
+        .path1_pc(p1_pc), .path2_pc(p2_pc),
         .path1_rob_id(p1_rob_id), .path2_rob_id(p2_rob_id),
-        .path1_previu(), .path2_previu(), .path1_alvo(), .path2_alvo(),
-        .path1_sb_tail(), .path2_sb_tail(), .path1_lb_tail(), .path2_lb_tail(),
-        .path1_alu_op(), .path2_alu_op(), .path1_imm(), .path2_imm(),
         .path1_rs1_data(p1_rs1_val), .path1_rs2_data(p1_rs2_val),
         .path2_rs1_data(p2_rs1_val), .path2_rs2_data(p2_rs2_val),
         .store1_valid(disp_st1_valid), .store2_valid(disp_st2_valid),
@@ -182,8 +191,7 @@ module processador (input clk, input rst);
         .path3_ready(p3_ready), .path3_valid(p3_valid), .path3_instr(p3_instr),
         .path3_pc(p3_pc),
         .path3_rob_id(p3_rob_id), .path3_previu(p3_previu), .path3_alvo(p3_alvo),
-        .path3_sb_tail(), .path3_lb_tail(), .path3_imm(),
-        .path3_rs1_data(p3_rs1_val), .path3_rs2_data(p3_rs2_val)   //IVAN FEATURE: operandos do caminho 3 vindos do ROB
+        .path3_rs1_data(p3_rs1_val), .path3_rs2_data(p3_rs2_val)
     );
 
     // ---- decide quais commits escrevem no banco ----
@@ -196,7 +204,7 @@ module processador (input clk, input rst);
     assign we_banco[1] = (commit_dst2 == 3'b000) | cv_load[1];
     assign we_banco[2] = (commit_dst3 == 3'b000) | cv_load[2];
 
-    //IVAN FEATURE: o dado do Load já está no ROB (result), então todo commit escreve cr
+    // o dado do Load já está no ROB (result), então todo commit escreve cr
     assign wdado1 = commit_r1;
     assign wdado2 = commit_r2;
     assign wdado3 = commit_r3;
@@ -205,15 +213,12 @@ module processador (input clk, input rst);
     assign cv_store[1] = (commit_dst2 == 3'b100);
     assign cv_store[2] = (commit_dst3 == 3'b100);
 
-    //IVAN FEATURE: a unidade de hazard/forwarding saiu; as dependências são resolvidas
-    //pela consulta de operandos ao ROB, e o despacho entrega os valores aos caminhos
-
     // ---- banco de registradores ----
     banco_registradores banco (
         .clk(clk), .rst(rst),
 
-        //IVAN FEATURE: leitura dos operandos das 3 instruções da janela do despacho;
-        //os valores vão ao ROB (vb), que decide entre o banco e o resultado do produtor
+        // leitura dos operandos das 3 instruções da janela do despacho;
+        // os valores vão ao ROB (vb), que decide entre o banco e o resultado do produtor
         .rs1_1(qrs1_1),     .rs2_1(qrs2_1),
         .rs1_2(qrs1_2),     .rs2_2(qrs2_2),
         .rs1_3(qrs1_3),     .rs2_3(qrs2_3),
@@ -232,8 +237,8 @@ module processador (input clk, input rst);
         .valido(p1_valid),
         .instr(p1_instr),
         .valor_rs1(p1_rs1_val), .valor_rs2(p1_rs2_val),
-        .rob_id(p1_rob_id),     //IVAN FEATURE: rob_id do envio, não da alocação
-        .pc(p1_pc),             //PEDRO: PC da instrução, para o AUIPC
+        .rob_id(p1_rob_id),     // rob_id da instrução enviada
+        .pc(p1_pc),             // PC da instrução, para o AUIPC
         .ready(p1_ready),
         .wb(wb1), .rid(rid1), .r(r1)
     );
@@ -243,8 +248,8 @@ module processador (input clk, input rst);
         .valido(p2_valid),
         .instr(p2_instr),
         .valor_rs1(p2_rs1_val), .valor_rs2(p2_rs2_val),
-        .rob_id(p2_rob_id),     //IVAN FEATURE: rob_id do envio, não da alocação
-        .pc(p2_pc),             //PEDRO: PC da instrução, para o AUIPC
+        .rob_id(p2_rob_id),     // rob_id da instrução enviada
+        .pc(p2_pc),             // PC da instrução, para o AUIPC
         .ready(p2_ready),
         .wb(wb2), .rid(rid2), .r(r2)
     );
@@ -257,11 +262,11 @@ module processador (input clk, input rst);
         .ready(p3_ready),
         .wb(wb3), .rid(rid3), .r(r3),
         .tomado(d_tomado), .alvo(alvo_desvio), .errou(d_errou),
-        .pc_desvio(d_pc_desvio)   //IVAN FEATURE: atualização do BTB
+        .pc_desvio(d_pc_desvio)   // atualização do BTB
     );
 
-    //IVAN FEATURE: BTB — prevê os 3 slots do grupo que a MEI entrega e aprende
-    //com os desvios resolvidos pelo caminho 3
+    // ---- BTB: prevê os 3 slots do grupo que a MEI entrega e aprende com os
+    //      desvios resolvidos pelo caminho 3 ----
     btb btb_u (
         .clk(clk), .rst(rst),
         .pc_busca(mei_pc0),
@@ -292,13 +297,13 @@ module processador (input clk, input rst);
         // loads e stores
         .lrid(lrid), .lready(lready), .laddr(laddr),
         .lb_done(lb_done), .lb_rid(lb_rid),
-        .lb_dado(lb_dado_pronto),   //IVAN FEATURE: dado do Load, sai no commit (cr)
+        .lb_dado(lb_dado_pronto),   // dado do Load, sai no commit (cr)
 
         // para o despacho
         .stop(rob_stop),
         .rob_tail(rob_tail),
 
-        //IVAN FEATURE: consulta de operandos (despacho e banco -> ROB -> despacho)
+        // consulta de operandos (despacho e banco -> ROB -> despacho)
         .qrid1(qrid1), .qrid2(qrid2), .qrid3(qrid3),
         .qrs1_1(qrs1_1), .qrs1_2(qrs1_2), .qrs1_3(qrs1_3),
         .qrs2_1(qrs2_1), .qrs2_2(qrs2_2), .qrs2_3(qrs2_3),
@@ -318,11 +323,11 @@ module processador (input clk, input rst);
         .v(disp_v),
         .dst1(disp_dst1), .dst2(disp_dst2), .dst3(disp_dst3),
         .rob_id1(rob_id1), .rob_id2(rob_id2), .rob_id3(rob_id3),
-        // endereços, vindos dos caminhos 1 e 2 (IVAN FEATURE: sem a porta 3, que era ligada em 0)
+        // endereços, vindos dos caminhos 1 e 2
         .wb({wb2, wb1}),
         .rid1(rid1), .rid2(rid2),
         .r1(r1),     .r2(r2),
-        //IVAN FEATURE: dado do Store, vindo do envio
+        // dado do Store, vindo do envio
         .store1_valid(disp_st1_valid),   .store2_valid(disp_st2_valid),
         .store1_rob_id(disp_st1_rob_id), .store2_rob_id(disp_st2_rob_id),
         .store1_dado(disp_st1_dado),     .store2_dado(disp_st2_dado),
@@ -336,7 +341,7 @@ module processador (input clk, input rst);
         // recuperação de desvio: descarta as entradas mais novas que o desvio
         .flush_ok(flush_ok), .flush_rob_id(rid3), .rob_head(rob_head),
 
-        //IVAN FEATURE: tamanho dos acessos
+        // tamanho dos acessos
         .funct3_1(disp_f3_1), .funct3_2(disp_f3_2), .funct3_3(disp_f3_3),
         .q_funct3(lb_q_funct3), .mem_funct3(sb_mem_funct3)
     );
@@ -351,14 +356,14 @@ module processador (input clk, input rst);
         .q_espera(sb_q_espera), .q_hit(sb_q_hit), .q_dado(sb_q_dado),
         .mem_req(lb_mem_req), .mem_data(lb_mem_data), .mem_done(lb_mem_done),
         .lb_done(lb_done), .lb_rid(lb_rid),
-        .lb_dado(lb_dado_pronto),   //IVAN FEATURE: dado do Load para o ROB
+        .lb_dado(lb_dado_pronto),   // dado do Load para o ROB
         .stop(lb_stop),
-        .lb_tail(lb_tail),  //IVAN FEATURE
+        .lb_tail(),                 // não usado no topo
 
         // recuperação de desvio: descarta as entradas mais novas que o desvio
         .flush_ok(flush_ok), .flush_rob_id(rid3), .rob_head(rob_head),
 
-        //IVAN FEATURE: tamanho dos acessos
+        // tamanho dos acessos
         .funct3_1(disp_f3_1), .funct3_2(disp_f3_2), .funct3_3(disp_f3_3),
         .q_funct3(lb_q_funct3), .mem_funct3(lb_mem_funct3)
     );
@@ -369,7 +374,7 @@ module processador (input clk, input rst);
         .clk(clk), .rst(rst),
         .memRead(load_grant),
         .memWrite(sb_mem_req),
-        .funct3(sb_mem_req ? sb_mem_funct3 : lb_mem_funct3),  //IVAN FEATURE: era 3'b010
+        .funct3(sb_mem_req ? sb_mem_funct3 : lb_mem_funct3),
         .ende_dado(sb_mem_req ? sb_mem_addr : laddr),
         .dado_entrada(sb_mem_dado),
         .dado_saida(med_saida)
