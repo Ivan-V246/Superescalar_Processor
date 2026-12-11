@@ -67,11 +67,10 @@ Para gerar as formas de onda (`.vcd`), acrescente `+vcd`: `vvp tb_rob.out +vcd`.
 
 ## Equipe
 
-| Integrante | Responsabilidade |
-|---|---|
-| João | Topo (`processador.v`) |
-| Marcos | MEI e MED |
-| Pedro | Decodificador |
-| S0breira | Caminhos de execução |
-| Mayra | Despacho |
-| Ivan | BTB, ROB, Load Buffer, Store Buffer e recuperação de desvio |
+- Arthur Sobreira
+- Bianca Magalhães
+- Ivan Vitor
+- João Gabriel
+- Marcos Vinícius
+- Mayra
+- Pedro Lucas
