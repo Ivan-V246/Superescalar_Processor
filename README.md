@@ -2,7 +2,7 @@
 
 > Projeto da disciplina **Tópicos em Arquitetura** (2026.2), desenvolvido por
 > Arthur Sobreira, Bianca Magalhães, Ivan Vitor, João Gabriel, Marcos Vinícius,
-> Mayra e Pedro Lucas.
+> Mayra Gabriela e Pedro Lucas.
 
 Processador RISC-V de 32 bits (RV32I) superescalar de 3 vias, com execução
 fora de ordem e especulação de desvios, descrito em Verilog e sintetizado com
