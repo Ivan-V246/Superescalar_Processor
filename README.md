@@ -1,5 +1,9 @@
 # Processador Superescalar RV32I
 
+> Projeto da disciplina **Tópicos em Arquitetura** (2026.2), desenvolvido por
+> Arthur Sobreira, Bianca Magalhães, Ivan Vitor, João Gabriel, Marcos Vinícius,
+> Mayra e Pedro Lucas.
+
 Processador RISC-V de 32 bits (RV32I) superescalar de 3 vias, com execução
 fora de ordem e especulação de desvios, descrito em Verilog e sintetizado com
 LibreLane (SKY130).
@@ -64,13 +68,3 @@ Para gerar as formas de onda (`.vcd`), acrescente `+vcd`: `vvp tb_rob.out +vcd`.
 - [`docs/relatorio_sintese.pdf`](docs/relatorio_sintese.pdf): área, timing e potência no LibreLane (SKY130)
 - [`docs/diagrama_processador.pdf`](docs/diagrama_processador.pdf): diagrama de blocos
 - [`docs/sintese/`](docs/sintese/): imagens de layout e métricas (`metrics.json`) de cada módulo
-
-## Equipe
-
-- Arthur Sobreira
-- Bianca Magalhães
-- Ivan Vitor
-- João Gabriel
-- Marcos Vinícius
-- Mayra
-- Pedro Lucas
